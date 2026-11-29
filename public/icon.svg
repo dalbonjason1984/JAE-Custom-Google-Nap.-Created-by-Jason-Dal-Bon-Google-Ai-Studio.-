@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Google Nap by JAE Custom">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="35%" r="75%">
+      <stop offset="0%" stop-color="#f4efe6" />
+      <stop offset="65%" stop-color="#e9dfcc" />
+      <stop offset="100%" stop-color="#d7c5a1" />
+    </radialGradient>
+    <linearGradient id="moon" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#c9a45c" />
+      <stop offset="100%" stop-color="#6f7f60" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)" />
+  <circle cx="256" cy="256" r="184" fill="none" stroke="#8b9a7b" stroke-opacity="0.28" stroke-width="8" />
+  <circle cx="256" cy="256" r="144" fill="none" stroke="#c9a45c" stroke-opacity="0.32" stroke-width="4" />
+  <path
+    d="M286 138c-54 8-96 54-96 111 0 62 50 112 112 112 29 0 56-11 76-29-18 5-37 4-55-3-47-18-71-71-53-118 8-22 24-40 44-50-9-11-18-19-28-23z"
+    fill="url(#moon)"
+  />
+  <circle cx="332" cy="184" r="10" fill="#c9a45c" />
+  <circle cx="364" cy="222" r="6" fill="#8b9a7b" />
+</svg>

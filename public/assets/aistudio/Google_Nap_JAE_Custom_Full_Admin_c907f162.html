@@ -1,0 +1,1564 @@
+<!DOCTYPE html>
+<html lang="es"><head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#0d1117">
+<title>Google Nap | JAE Custom</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --surface: #161b22;
+    --surface-hover: #1f2630;
+    --border: #30363d;
+    --text: #e6edf3;
+    --text-muted: #8b949e;
+    --accent: #58a6ff;
+    --accent-glow: rgba(88, 166, 255, 0.25);
+    --green: #3fb950;
+    --amber: #d29922;
+    --red: #f85149;
+    --purple: #a371f7;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background-color: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow-x: hidden;
+  }
+
+  /* Header & Top HUD */
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 14px 20px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .brand-badge {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    background: linear-gradient(135deg, #4285f4, #34a853, #fbbc05, #ea4335);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 800;
+    color: #fff;
+    font-size: 16px;
+    box-shadow: 0 0 12px rgba(66, 133, 244, 0.4);
+  }
+
+  .brand h1 {
+    font-size: 1.15rem;
+    font-weight: 700;
+    letter-spacing: 0.3px;
+  }
+
+  .brand span {
+    font-size: 0.72rem;
+    color: var(--accent);
+    display: block;
+    font-weight: 600;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+  }
+
+  .hud-controls {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .hud-btn {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 6px 10px;
+    border-radius: 6px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s ease;
+  }
+
+  .hud-btn:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  .hud-btn.active {
+    background: var(--accent);
+    color: #0d1117;
+    border-color: var(--accent);
+  }
+
+  /* Main Container */
+  main {
+    flex: 1;
+    max-width: 680px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 20px 16px 40px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  /* Admin BioAccess Gate & Full App Download Bar */
+  .admin-bar {
+    background: linear-gradient(90deg, rgba(88,166,255,0.12), rgba(63,185,80,0.10));
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+  }
+  .admin-bar.unlocked {
+    border-color: var(--green);
+    box-shadow: 0 0 18px rgba(63, 185, 80, 0.18);
+  }
+  .admin-status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.82rem;
+    font-weight: 600;
+  }
+  .admin-pill {
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    background: rgba(210, 153, 34, 0.18);
+    color: var(--amber);
+    border: 1px solid rgba(210, 153, 34, 0.4);
+  }
+  .admin-pill.verified {
+    background: rgba(63, 185, 80, 0.2);
+    color: var(--green);
+    border-color: rgba(63, 185, 80, 0.5);
+  }
+  .admin-actions {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .btn-download-app {
+    background: linear-gradient(135deg, #3fb950, #2ea043);
+    color: #0d1117;
+    border: none;
+    padding: 7px 12px;
+    border-radius: 7px;
+    font-size: 0.78rem;
+    font-weight: 800;
+    cursor: pointer;
+    display: none;
+    align-items: center;
+    gap: 5px;
+    box-shadow: 0 2px 10px rgba(63, 185, 80, 0.35);
+  }
+  .btn-download-app.visible {
+    display: inline-flex;
+  }
+  .admin-input {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 11px 12px;
+    border-radius: 8px;
+    font-size: 0.9rem;
+    margin: 12px 0;
+    text-align: center;
+  }
+  .admin-error {
+    color: var(--red);
+    font-size: 0.78rem;
+    min-height: 18px;
+    margin-bottom: 8px;
+  }
+
+  /* Mode View Visibility */
+  body.mode-audio .visual-panel {
+    display: none !important;
+  }
+  body.mode-visual .audio-panel {
+    opacity: 0.55;
+  }
+
+  /* Cards */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 18px;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25);
+  }
+
+  .card-title {
+    font-size: 0.82rem;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: var(--text-muted);
+    margin-bottom: 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  /* Timer Ring & Display */
+  .timer-wrapper {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 10px 0;
+  }
+
+  .ring-container {
+    position: relative;
+    width: 230px;
+    height: 230px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  svg.progress-ring {
+    transform: rotate(-90deg);
+    width: 230px;
+    height: 230px;
+  }
+
+  circle.ring-bg {
+    fill: none;
+    stroke: var(--border);
+    stroke-width: 8;
+  }
+
+  circle.ring-progress {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 8;
+    stroke-linecap: round;
+    stroke-dasharray: 628.3;
+    stroke-dashoffset: 0;
+    transition: stroke-dashoffset 0.5s linear, stroke 0.3s ease;
+    filter: drop-shadow(0 0 6px var(--accent-glow));
+  }
+
+  .timer-center {
+    position: absolute;
+    text-align: center;
+  }
+
+  .timer-digits {
+    font-size: 2.9rem;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 1px;
+  }
+
+  .timer-status {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    margin-top: 4px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+  }
+
+  /* Presets & Custom Duration */
+  .presets-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    margin-top: 16px;
+  }
+
+  .preset-btn {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 10px 6px;
+    border-radius: 10px;
+    cursor: pointer;
+    text-align: center;
+    transition: all 0.2s;
+  }
+
+  .preset-btn:hover {
+    border-color: var(--accent);
+  }
+
+  .preset-btn.selected {
+    background: rgba(88, 166, 255, 0.14);
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  .preset-btn strong {
+    display: block;
+    font-size: 0.95rem;
+  }
+
+  .preset-btn small {
+    font-size: 0.7rem;
+    color: var(--text-muted);
+  }
+
+  .custom-row {
+    display: flex;
+    gap: 8px;
+    margin-top: 10px;
+  }
+
+  .custom-input {
+    flex: 1;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-size: 0.9rem;
+  }
+
+  /* Primary Action Buttons */
+  .action-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-top: 16px;
+  }
+
+  .btn-primary {
+    background: var(--accent);
+    color: #0d1117;
+    border: none;
+    padding: 13px;
+    border-radius: 10px;
+    font-weight: 700;
+    font-size: 0.95rem;
+    cursor: pointer;
+    transition: transform 0.1s, opacity 0.2s;
+  }
+
+  .btn-primary:active {
+    transform: scale(0.98);
+  }
+
+  .btn-secondary {
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    padding: 13px;
+    border-radius: 10px;
+    font-weight: 600;
+    font-size: 0.95rem;
+    cursor: pointer;
+  }
+
+  .btn-danger {
+    background: rgba(248, 81, 73, 0.15);
+    color: var(--red);
+    border: 1px solid rgba(248, 81, 73, 0.4);
+  }
+
+  /* Soundscape Grid */
+  .sound-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+  }
+
+  @media (min-width: 520px) {
+    .sound-grid {
+      grid-template-columns: repeat(3, 1fr);
+    }
+  }
+
+  .sound-btn {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 12px 10px;
+    border-radius: 10px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    transition: all 0.2s;
+  }
+
+  .sound-btn:hover {
+    border-color: var(--accent);
+  }
+
+  .sound-btn.active {
+    background: rgba(63, 185, 80, 0.15);
+    border-color: var(--green);
+    color: var(--green);
+  }
+
+  .sound-icon {
+    font-size: 1.4rem;
+  }
+
+  .sound-label {
+    font-size: 0.82rem;
+    font-weight: 600;
+  }
+
+  .slider-group {
+    margin-top: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .slider-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 0.82rem;
+    color: var(--text-muted);
+  }
+
+  .slider-row label {
+    min-width: 110px;
+  }
+
+  input[type="range"] {
+    flex: 1;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+
+  /* Canvas Visualizer */
+  canvas#visualizer {
+    width: 100%;
+    height: 64px;
+    background: var(--bg);
+    border-radius: 8px;
+    margin-top: 12px;
+    border: 1px solid var(--border);
+  }
+
+  /* Geolocation & Context Bar */
+  .geo-box {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: var(--bg);
+    padding: 10px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    font-size: 0.83rem;
+    gap: 10px;
+  }
+
+  .geo-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .geo-coords {
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  /* History & Stats */
+  .stats-bar {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+
+  .stat-box {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px;
+    text-align: center;
+  }
+
+  .stat-val {
+    font-size: 1.25rem;
+    font-weight: 800;
+    color: var(--accent);
+  }
+
+  .stat-lbl {
+    font-size: 0.72rem;
+    color: var(--text-muted);
+    margin-top: 2px;
+  }
+
+  .history-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 260px;
+    overflow-y: auto;
+  }
+
+  .history-item {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 0.83rem;
+  }
+
+  .history-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .stars {
+    color: var(--amber);
+    letter-spacing: 2px;
+    font-size: 0.95rem;
+  }
+
+  /* Modals */
+  .modal-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(13, 17, 23, 0.88);
+    backdrop-filter: blur(6px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 999;
+    padding: 16px;
+  }
+
+  .modal-overlay.open {
+    display: flex;
+  }
+
+  .modal-card {
+    background: var(--surface);
+    border: 1px solid var(--accent);
+    border-radius: 16px;
+    padding: 24px;
+    max-width: 400px;
+    width: 100%;
+    text-align: center;
+    box-shadow: 0 0 40px rgba(88, 166, 255, 0.3);
+  }
+
+  .modal-card h2 {
+    font-size: 1.35rem;
+    margin-bottom: 8px;
+  }
+
+  .star-picker {
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+    margin: 16px 0;
+    font-size: 2rem;
+    cursor: pointer;
+  }
+
+  .star-picker span {
+    color: var(--border);
+    transition: color 0.15s, transform 0.15s;
+  }
+
+  .star-picker span.lit {
+    color: var(--amber);
+    transform: scale(1.12);
+  }
+
+  .note-input {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 10px;
+    border-radius: 8px;
+    margin-bottom: 14px;
+    font-size: 0.88rem;
+  }
+
+  footer {
+    text-align: center;
+    padding: 18px;
+    font-size: 0.76rem;
+    color: var(--text-muted);
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+  }
+</style>
+</head>
+<body class="mode-av">
+
+<header>
+  <div class="brand">
+    <div class="brand-badge">G</div>
+    <div>
+      <h1>Google Nap</h1>
+      <span>JAE Custom AI &amp; Audio Engine</span>
+    </div>
+  </div>
+  <div class="hud-controls">
+    <button class="hud-btn" id="btnMode" title="Cambiar modo de interfaz">AV</button>
+    <button class="hud-btn" id="btnLang" title="Switch Language">ES</button>
+  </div>
+</header>
+
+<main>
+  <!-- PRIMARY ADMIN ACCESS & FULL APP DOWNLOAD -->
+  <section class="admin-bar unlocked" id="adminBar">
+    <div class="admin-status">
+      <span id="adminIcon">🔓</span>
+      <div>
+        <div id="adminTitle" data-i18n="adminLockedTitle">Admin Principal Activo</div>
+        <span class="admin-pill verified" id="adminBadge">dalbonjason@gmail.com • VERIFIED</span>
+      </div>
+    </div>
+    <div class="admin-actions">
+      <button class="hud-btn" id="btnAdminLogin" data-i18n="btnAdminAccess">Cerrar Sesión</button>
+      <button class="btn-download-app visible" id="btnDownloadFullApp" data-i18n="btnDownloadApp">⬇ Descargar App Completa (.HTML)</button>
+    </div>
+  </section>
+
+  <!-- TIMER & PRESETS -->
+  <section class="card">
+    <div class="card-title">
+      <span data-i18n="timerTitle">Temporizador de Siesta</span>
+      <span id="wakeStatusBadge" style="color: var(--green); font-size: 0.72rem;">● READY</span>
+    </div>
+
+    <div class="timer-wrapper visual-panel">
+      <div class="ring-container">
+        <svg class="progress-ring" viewBox="0 0 220 220">
+          <circle class="ring-bg" cx="110" cy="110" r="100"></circle>
+          <circle class="ring-progress" id="ringProgress" cx="110" cy="110" r="100" style="stroke-dasharray: 628.319; stroke-dashoffset: 628.319;"></circle>
+        </svg>
+        <div class="timer-center">
+          <div class="timer-digits" id="timerDisplay">20:00</div>
+          <div class="timer-status" id="timerStateText" data-i18n="stateReady">Listo para descansar</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="presets-grid">
+      <button class="preset-btn selected" data-mins="20">
+        <strong>20m</strong>
+        <small data-i18n="presetPower">Power Nap</small>
+      </button>
+      <button class="preset-btn" data-mins="30">
+        <strong>30m</strong>
+        <small data-i18n="presetRefresh">Recarga</small>
+      </button>
+      <button class="preset-btn" data-mins="45">
+        <strong>45m</strong>
+        <small data-i18n="presetDeep">Profunda</small>
+      </button>
+      <button class="preset-btn" data-mins="90">
+        <strong>90m</strong>
+        <small data-i18n="presetFull">Ciclo REM</small>
+      </button>
+    </div>
+
+    <div class="custom-row">
+      <input type="number" id="customMins" class="custom-input" min="1" max="240" placeholder="Minutos personalizados (ej. 15)" data-i18n-ph="customPh">
+      <button class="hud-btn" id="btnSetCustom" data-i18n="btnSet">Fijar</button>
+    </div>
+
+    <div class="action-row">
+      <button class="btn-primary" id="btnStartPause" data-i18n="btnStart">Iniciar Siesta</button>
+      <button class="btn-secondary btn-danger" id="btnReset" data-i18n="btnReset">Reiniciar</button>
+    </div>
+  </section>
+
+  <!-- PROCEDURAL WEB AUDIO SOUNDSCAPES -->
+  <section class="card audio-panel">
+    <div class="card-title">
+      <span data-i18n="audioTitle">Paisajes Sonoros (Web Audio DSP)</span>
+      <span id="audioEngineState" style="color: var(--text-muted);">OFF</span>
+    </div>
+
+    <div class="sound-grid">
+      <button class="sound-btn active" data-sound="none">
+        <span class="sound-icon">🔇</span>
+        <span class="sound-label" data-i18n="sndNone">Silencio</span>
+      </button>
+      <button class="sound-btn" data-sound="rain">
+        <span class="sound-icon">🌧️</span>
+        <span class="sound-label" data-i18n="sndRain">Lluvia Suave</span>
+      </button>
+      <button class="sound-btn" data-sound="ocean">
+        <span class="sound-icon">🌊</span>
+        <span class="sound-label" data-i18n="sndOcean">Olas del Mar</span>
+      </button>
+      <button class="sound-btn" data-sound="white">
+        <span class="sound-icon">📻</span>
+        <span class="sound-label" data-i18n="sndWhite">Ruido Blanco</span>
+      </button>
+      <button class="sound-btn" data-sound="binaural">
+        <span class="sound-icon">🧠</span>
+        <span class="sound-label" data-i18n="sndBinaural">Theta 6Hz</span>
+      </button>
+      <button class="sound-btn" data-sound="lullaby">
+        <span class="sound-icon">🎹</span>
+        <span class="sound-label" data-i18n="sndLullaby">Pentatónica</span>
+      </button>
+    </div>
+
+    <div class="slider-group">
+      <div class="slider-row">
+        <label data-i18n="lblVol">Volumen Ambiente</label>
+        <input type="range" id="volSlider" min="0" max="1" step="0.01" value="0.55">
+      </div>
+      <div class="slider-row">
+        <label data-i18n="lblFade">Fade-Out Final</label>
+        <input type="range" id="fadeSlider" min="0" max="60" step="5" value="15">
+        <span id="fadeVal">15s</span>
+      </div>
+    </div>
+
+    <canvas id="visualizer" class="visual-panel" width="600" height="64"></canvas>
+  </section>
+
+  <!-- GEOLOCATION & CONTEXT -->
+  <section class="card">
+    <div class="card-title">
+      <span data-i18n="geoTitle">Etiquetado Geográfico de Siesta</span>
+      <button class="hud-btn" id="btnGeo" data-i18n="btnGeo">Detectar Ubicación</button>
+    </div>
+    <div class="geo-box">
+      <div class="geo-info">
+        <span id="geoLabel" data-i18n="geoUnknown">Ubicación no registrada</span>
+        <span class="geo-coords" id="geoCoords">--</span>
+      </div>
+      <span style="font-size: 1.3rem;">📍</span>
+    </div>
+  </section>
+
+  <!-- HISTORY & ANALYTICS -->
+  <section class="card">
+    <div class="card-title">
+      <span data-i18n="histTitle">Historial y Métricas Locales</span>
+      <div style="display:flex; gap:6px;">
+        <button class="hud-btn" id="btnExport">JSON</button>
+        <button class="hud-btn" id="btnClearHist" data-i18n="btnClear">Limpiar</button>
+      </div>
+    </div>
+
+    <div class="stats-bar">
+      <div class="stat-box">
+        <div class="stat-val" id="statCount">0</div>
+        <div class="stat-lbl" data-i18n="statNaps">Siestas</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-val" id="statMins">0m</div>
+        <div class="stat-lbl" data-i18n="statTotal">Tiempo Total</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-val" id="statAvg">-</div>
+        <div class="stat-lbl" data-i18n="statQuality">Calidad Prom.</div>
+      </div>
+    </div>
+
+    <div class="history-list" id="historyList"><div style="text-align:center; color:var(--text-muted); padding:16px; font-size:0.84rem;">Aún no hay siestas registradas.</div></div>
+  </section>
+</main>
+
+<!-- WAKE-UP & RATING MODAL -->
+<div class="modal-overlay" id="wakeModal">
+  <div class="modal-card">
+    <div style="font-size: 2.5rem; margin-bottom: 6px;">☀️</div>
+    <h2 data-i18n="wakeTitle">¡Hora de despertar!</h2>
+    <p style="color: var(--text-muted); font-size: 0.88rem;" data-i18n="wakeSub">Califica la calidad de tu descanso para registrarlo en tu bitácora.</p>
+
+    <div class="star-picker" id="starPicker">
+      <span data-star="1">★</span>
+      <span data-star="2">★</span>
+      <span data-star="3">★</span>
+      <span data-star="4">★</span>
+      <span data-star="5">★</span>
+    </div>
+
+    <input type="text" id="napNote" class="note-input" placeholder="Nota opcional (ej. Oficina, Sofá, Post-entrenamiento)..." data-i18n-ph="notePh">
+
+    <button class="btn-primary" style="width:100%;" id="btnSaveNap" data-i18n="btnSaveNap">Detener Alarma y Guardar</button>
+  </div>
+</div>
+
+<!-- ADMIN ACCESS MODAL -->
+<div class="modal-overlay" id="adminModal">
+  <div class="modal-card">
+    <div style="font-size: 2.3rem; margin-bottom: 6px;">🛡️</div>
+    <h2 data-i18n="adminModalTitle">Acceso Usuario Principal Admin</h2>
+    <p style="color: var(--text-muted); font-size: 0.85rem;" data-i18n="adminModalSub">
+      Verifica tu identidad de administrador principal para habilitar la descarga completa de la aplicación ejecutable.
+    </p>
+    <input type="email" id="adminEmailInput" class="admin-input" value="dalbonjason@gmail.com" placeholder="dalbonjason@gmail.com" autocomplete="email">
+    <div class="admin-error" id="adminErrorMsg"></div>
+    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px;">
+      <button class="btn-secondary" id="btnCancelAdmin" data-i18n="btnCancel">Cancelar</button>
+      <button class="btn-primary" id="btnConfirmAdmin" data-i18n="btnVerify">Verificar Acceso</button>
+    </div>
+  </div>
+</div>
+
+<footer>
+  Google Nap • Created by Jason Dal Bon all rights reserved • JAE Custom
+</footer>
+
+<script>
+(() => {
+  /* ================= I18N DICTIONARY ================= */
+  const i18n = {
+    es: {
+      timerTitle: "Temporizador de Siesta",
+      stateReady: "Listo para descansar",
+      stateRunning: "Descansando...",
+      statePaused: "En pausa",
+      stateAlarm: "¡Despertando!",
+      presetPower: "Power Nap",
+      presetRefresh: "Recarga",
+      presetDeep: "Profunda",
+      presetFull: "Ciclo REM",
+      customPh: "Minutos personalizados (ej. 15)",
+      btnSet: "Fijar",
+      btnStart: "Iniciar Siesta",
+      btnPause: "Pausar",
+      btnResume: "Reanudar",
+      btnReset: "Reiniciar",
+      audioTitle: "Paisajes Sonoros (Web Audio DSP)",
+      sndNone: "Silencio",
+      sndRain: "Lluvia Suave",
+      sndOcean: "Olas del Mar",
+      sndWhite: "Ruido Blanco",
+      sndBinaural: "Theta 6Hz",
+      sndLullaby: "Pentatónica",
+      lblVol: "Volumen Ambiente",
+      lblFade: "Fade-Out Final",
+      geoTitle: "Etiquetado Geográfico de Siesta",
+      btnGeo: "Detectar Ubicación",
+      geoUnknown: "Ubicación no registrada",
+      geoDetecting: "Obteniendo coordenadas GPS...",
+      geoDenied: "Permiso de ubicación denegado",
+      histTitle: "Historial y Métricas Locales",
+      btnClear: "Limpiar",
+      statNaps: "Siestas",
+      statTotal: "Tiempo Total",
+      statQuality: "Calidad Prom.",
+      wakeTitle: "¡Hora de despertar!",
+      wakeSub: "Califica la calidad de tu descanso para registrarlo en tu bitácora.",
+      notePh: "Nota opcional (ej. Oficina, Sofá, Post-entrenamiento)...",
+      btnSaveNap: "Detener Alarma y Guardar",
+      noHistory: "Aún no hay siestas registradas.",
+      adminLockedTitle: "Acceso Admin Principal",
+      btnAdminAccess: "Acceder Admin",
+      btnDownloadApp: "⬇ Descargar App Completa (.HTML)",
+      adminModalTitle: "Acceso Usuario Principal Admin",
+      adminModalSub: "Verifica tu identidad de administrador principal para habilitar la descarga completa de la aplicación ejecutable.",
+      btnCancel: "Cancelar",
+      btnVerify: "Verificar Acceso"
+    },
+    en: {
+      timerTitle: "Nap Timer",
+      stateReady: "Ready to rest",
+      stateRunning: "Napping...",
+      statePaused: "Paused",
+      stateAlarm: "Waking up!",
+      presetPower: "Power Nap",
+      presetRefresh: "Refresh",
+      presetDeep: "Deep Rest",
+      presetFull: "REM Cycle",
+      customPh: "Custom minutes (e.g. 15)",
+      btnSet: "Set",
+      btnStart: "Start Nap",
+      btnPause: "Pause",
+      btnResume: "Resume",
+      btnReset: "Reset",
+      audioTitle: "Soundscapes (Web Audio DSP)",
+      sndNone: "Silent",
+      sndRain: "Soft Rain",
+      sndOcean: "Ocean Waves",
+      sndWhite: "White Noise",
+      sndBinaural: "Theta 6Hz",
+      sndLullaby: "Pentatonic",
+      lblVol: "Ambient Volume",
+      lblFade: "Ending Fade-Out",
+      geoTitle: "Nap Geolocation Tagging",
+      btnGeo: "Detect Location",
+      geoUnknown: "Location not recorded",
+      geoDetecting: "Acquiring GPS coordinates...",
+      geoDenied: "Location permission denied",
+      histTitle: "Local History & Metrics",
+      btnClear: "Clear",
+      statNaps: "Naps",
+      statTotal: "Total Time",
+      statQuality: "Avg Quality",
+      wakeTitle: "Time to Wake Up!",
+      wakeSub: "Rate your rest quality to save it to your local log.",
+      notePh: "Optional note (e.g. Office, Couch, Post-workout)...",
+      btnSaveNap: "Stop Alarm & Save",
+      noHistory: "No naps recorded yet.",
+      adminLockedTitle: "Primary Admin Access",
+      btnAdminAccess: "Admin Access",
+      btnDownloadApp: "⬇ Download Full App (.HTML)",
+      adminModalTitle: "Primary Admin User Access",
+      adminModalSub: "Verify your primary administrator identity to unlock full standalone executable app download.",
+      btnCancel: "Cancel",
+      btnVerify: "Verify Access"
+    }
+  };
+
+  let currentLang = "es";
+  const modes = ["av", "visual", "audio"];
+  let modeIdx = 0;
+
+  /* ================= STATE ================= */
+  let totalSeconds = 20 * 60;
+  let remainingSeconds = totalSeconds;
+  let timerInterval = null;
+  let isRunning = false;
+  let selectedSound = "none";
+  let selectedStars = 5;
+  let currentLocation = null;
+  let wakeLock = null;
+
+  /* ================= DOM ELEMENTS ================= */
+  const timerDisplay = document.getElementById("timerDisplay");
+  const timerStateText = document.getElementById("timerStateText");
+  const ringProgress = document.getElementById("ringProgress");
+  const btnStartPause = document.getElementById("btnStartPause");
+  const btnReset = document.getElementById("btnReset");
+  const volSlider = document.getElementById("volSlider");
+  const fadeSlider = document.getElementById("fadeSlider");
+  const fadeVal = document.getElementById("fadeVal");
+  const audioEngineState = document.getElementById("audioEngineState");
+  const wakeModal = document.getElementById("wakeModal");
+  const canvas = document.getElementById("visualizer");
+  const ctx2d = canvas.getContext("2d");
+
+  const CIRCUMFERENCE = 2 * Math.PI * 100;
+  ringProgress.style.strokeDasharray = CIRCUMFERENCE;
+
+  /* ================= WEB AUDIO API SYNTHESIZER ================= */
+  let audioCtx = null;
+  let masterGain = null;
+  let analyser = null;
+  let activeNodes = [];
+  let lullabyTimer = null;
+  let alarmTimer = null;
+
+  function initAudio() {
+    if (!audioCtx) {
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new AudioContext();
+      masterGain = audioCtx.createGain();
+      masterGain.gain.value = parseFloat(volSlider.value);
+
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 128;
+
+      masterGain.connect(analyser);
+      analyser.connect(audioCtx.destination);
+      drawVisualizer();
+    }
+    if (audioCtx.state === "suspended") {
+      audioCtx.resume();
+    }
+  }
+
+  function stopAmbientAudio() {
+    if (lullabyTimer) {
+      clearInterval(lullabyTimer);
+      lullabyTimer = null;
+    }
+    activeNodes.forEach(node => {
+      try { if (node.stop) node.stop(); } catch (e) {}
+      try { node.disconnect(); } catch (e) {}
+    });
+    activeNodes = [];
+    audioEngineState.textContent = "OFF";
+    audioEngineState.style.color = "var(--text-muted)";
+  }
+
+  function createNoiseBuffer(type = "white") {
+    const bufferSize = audioCtx.sampleRate * 3;
+    const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+    const data = buffer.getChannelData(0);
+    let lastOut = 0.0;
+    for (let i = 0; i < bufferSize; i++) {
+      const white = Math.random() * 2 - 1;
+      if (type === "brown") {
+        data[i] = (lastOut + (0.02 * white)) / 1.02;
+        lastOut = data[i];
+        data[i] *= 3.5;
+      } else {
+        data[i] = white * 0.4;
+      }
+    }
+    return buffer;
+  }
+
+  function startAmbientSound(type) {
+    stopAmbientAudio();
+    if (type === "none") return;
+    initAudio();
+    masterGain.gain.setValueAtTime(parseFloat(volSlider.value), audioCtx.currentTime);
+
+    if (type === "white" || type === "rain" || type === "ocean") {
+      const src = audioCtx.createBufferSource();
+      src.buffer = createNoiseBuffer(type === "white" ? "white" : "brown");
+      src.loop = true;
+
+      const filter = audioCtx.createBiquadFilter();
+      if (type === "white") {
+        filter.type = "lowpass";
+        filter.frequency.value = 3200;
+        src.connect(filter);
+        filter.connect(masterGain);
+      } else if (type === "rain") {
+        filter.type = "bandpass";
+        filter.frequency.value = 950;
+        filter.Q.value = 0.7;
+        src.connect(filter);
+        filter.connect(masterGain);
+      } else if (type === "ocean") {
+        filter.type = "lowpass";
+        filter.frequency.value = 420;
+
+        const lfo = audioCtx.createOscillator();
+        lfo.frequency.value = 0.12;
+        const lfoGain = audioCtx.createGain();
+        lfoGain.gain.value = 260;
+        lfo.connect(lfoGain);
+        lfoGain.connect(filter.frequency);
+        lfo.start();
+        activeNodes.push(lfo, lfoGain);
+
+        src.connect(filter);
+        filter.connect(masterGain);
+      }
+
+      src.start();
+      activeNodes.push(src, filter);
+    } else if (type === "binaural") {
+      const oscL = audioCtx.createOscillator();
+      const oscR = audioCtx.createOscillator();
+      const panL = audioCtx.createStereoPanner();
+      const panR = audioCtx.createStereoPanner();
+      const subGain = audioCtx.createGain();
+
+      oscL.frequency.value = 180;
+      oscR.frequency.value = 186;
+      panL.pan.value = -1;
+      panR.pan.value = 1;
+      subGain.gain.value = 0.35;
+
+      oscL.connect(panL).connect(subGain);
+      oscR.connect(panR).connect(subGain);
+      subGain.connect(masterGain);
+
+      oscL.start();
+      oscR.start();
+      activeNodes.push(oscL, oscR, panL, panR, subGain);
+    } else if (type === "lullaby") {
+      const notes = [261.63, 293.66, 329.63, 392.00, 440.00, 523.25, 587.33];
+      const playNote = () => {
+        if (!audioCtx || selectedSound !== "lullaby") return;
+        const osc = audioCtx.createOscillator();
+        const env = audioCtx.createGain();
+        osc.type = "sine";
+        osc.frequency.value = notes[Math.floor(Math.random() * notes.length)];
+
+        const now = audioCtx.currentTime;
+        env.gain.setValueAtTime(0.001, now);
+        env.gain.exponentialRampToValueAtTime(0.28, now + 0.15);
+        env.gain.exponentialRampToValueAtTime(0.0001, now + 3.2);
+
+        osc.connect(env).connect(masterGain);
+        osc.start(now);
+        osc.stop(now + 3.3);
+      };
+      playNote();
+      lullabyTimer = setInterval(playNote, 2400);
+    }
+
+    audioEngineState.textContent = "ACTIVE • " + type.toUpperCase();
+    audioEngineState.style.color = "var(--green)";
+  }
+
+  function startWakeUpMelody() {
+    stopAmbientAudio();
+    initAudio();
+    masterGain.gain.setValueAtTime(0.75, audioCtx.currentTime);
+
+    const melody = [523.25, 659.25, 783.99, 1046.50];
+    let step = 0;
+
+    const triggerChime = () => {
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const env = audioCtx.createGain();
+      osc.type = "triangle";
+      osc.frequency.value = melody[step % melody.length];
+
+      env.gain.setValueAtTime(0.001, now);
+      env.gain.exponentialRampToValueAtTime(0.45, now + 0.05);
+      env.gain.exponentialRampToValueAtTime(0.001, now + 0.7);
+
+      osc.connect(env).connect(masterGain);
+      osc.start(now);
+      osc.stop(now + 0.75);
+      step++;
+    };
+
+    triggerChime();
+    alarmTimer = setInterval(triggerChime, 550);
+  }
+
+  function stopWakeUpMelody() {
+    if (alarmTimer) {
+      clearInterval(alarmTimer);
+      alarmTimer = null;
+    }
+  }
+
+  /* ================= VISUALIZER ================= */
+  function drawVisualizer() {
+    requestAnimationFrame(drawVisualizer);
+    if (!analyser) return;
+    const bufferLength = analyser.frequencyBinCount;
+    const dataArray = new Uint8Array(bufferLength);
+    analyser.getByteFrequencyData(dataArray);
+
+    ctx2d.fillStyle = "#0d1117";
+    ctx2d.fillRect(0, 0, canvas.width, canvas.height);
+
+    const barWidth = (canvas.width / bufferLength) * 1.8;
+    let x = 0;
+    for (let i = 0; i < bufferLength; i++) {
+      const barHeight = (dataArray[i] / 255) * canvas.height;
+      ctx2d.fillStyle = isRunning ? "#3fb950" : "#58a6ff";
+      ctx2d.fillRect(x, canvas.height - barHeight, barWidth - 2, barHeight);
+      x += barWidth;
+    }
+  }
+
+  /* ================= WAKE LOCK API ================= */
+  async function requestWakeLock() {
+    try {
+      if ("wakeLock" in navigator) {
+        wakeLock = await navigator.wakeLock.request("screen");
+      }
+    } catch (e) {}
+  }
+
+  function releaseWakeLock() {
+    if (wakeLock) {
+      wakeLock.release().catch(() => {});
+      wakeLock = null;
+    }
+  }
+
+  /* ================= TIMER LOGIC ================= */
+  function formatTime(sec) {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  }
+
+  function updateTimerUI() {
+    timerDisplay.textContent = formatTime(remainingSeconds);
+    document.title = isRunning ? `${formatTime(remainingSeconds)} • Google Nap` : "Google Nap | JAE Custom";
+    const progress = totalSeconds > 0 ? (totalSeconds - remainingSeconds) / totalSeconds : 0;
+    ringProgress.style.strokeDashoffset = CIRCUMFERENCE * (1 - progress);
+  }
+
+  function setDuration(mins) {
+    if (isRunning) pauseTimer();
+    totalSeconds = Math.max(1, Math.min(240, mins)) * 60;
+    remainingSeconds = totalSeconds;
+    timerStateText.textContent = i18n[currentLang].stateReady;
+    ringProgress.style.stroke = "var(--accent)";
+    updateTimerUI();
+  }
+
+  function startTimer() {
+    if (remainingSeconds <= 0) remainingSeconds = totalSeconds;
+    isRunning = true;
+    btnStartPause.textContent = i18n[currentLang].btnPause;
+    timerStateText.textContent = i18n[currentLang].stateRunning;
+    ringProgress.style.stroke = "var(--green)";
+    requestWakeLock();
+
+    if (selectedSound !== "none") {
+      startAmbientSound(selectedSound);
+    }
+
+    timerInterval = setInterval(() => {
+      remainingSeconds--;
+      updateTimerUI();
+
+      const fadeSec = parseInt(fadeSlider.value, 10);
+      if (fadeSec > 0 && remainingSeconds <= fadeSec && remainingSeconds > 0 && masterGain && audioCtx) {
+        const ratio = remainingSeconds / fadeSec;
+        masterGain.gain.setTargetAtTime(parseFloat(volSlider.value) * ratio, audioCtx.currentTime, 0.2);
+      }
+
+      if (remainingSeconds <= 0) {
+        completeNap();
+      }
+    }, 1000);
+  }
+
+  function pauseTimer() {
+    isRunning = false;
+    clearInterval(timerInterval);
+    btnStartPause.textContent = i18n[currentLang].btnResume;
+    timerStateText.textContent = i18n[currentLang].statePaused;
+    ringProgress.style.stroke = "var(--amber)";
+    stopAmbientAudio();
+    releaseWakeLock();
+  }
+
+  function resetTimer() {
+    isRunning = false;
+    clearInterval(timerInterval);
+    remainingSeconds = totalSeconds;
+    btnStartPause.textContent = i18n[currentLang].btnStart;
+    timerStateText.textContent = i18n[currentLang].stateReady;
+    ringProgress.style.stroke = "var(--accent)";
+    stopAmbientAudio();
+    stopWakeUpMelody();
+    releaseWakeLock();
+    updateTimerUI();
+  }
+
+  function completeNap() {
+    isRunning = false;
+    clearInterval(timerInterval);
+    timerStateText.textContent = i18n[currentLang].stateAlarm;
+    ringProgress.style.stroke = "var(--purple)";
+    releaseWakeLock();
+    startWakeUpMelody();
+    openWakeModal();
+  }
+
+  /* ================= MODAL & HISTORY ================= */
+  function openWakeModal() {
+    selectedStars = 5;
+    updateStarPickerUI();
+    document.getElementById("napNote").value = "";
+    wakeModal.classList.add("open");
+  }
+
+  function updateStarPickerUI() {
+    document.querySelectorAll("#starPicker span").forEach(sp => {
+      const val = parseInt(sp.dataset.star, 10);
+      sp.classList.toggle("lit", val <= selectedStars);
+    });
+  }
+
+  document.querySelectorAll("#starPicker span").forEach(sp => {
+    sp.addEventListener("click", () => {
+      selectedStars = parseInt(sp.dataset.star, 10);
+      updateStarPickerUI();
+    });
+  });
+
+  document.getElementById("btnSaveNap").addEventListener("click", () => {
+    stopWakeUpMelody();
+    wakeModal.classList.remove("open");
+
+    const entry = {
+      id: Date.now(),
+      date: new Date().toLocaleString(currentLang === "es" ? "es-AR" : "en-US", {
+        day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit"
+      }),
+      minutes: Math.round(totalSeconds / 60),
+      sound: selectedSound,
+      stars: selectedStars,
+      note: document.getElementById("napNote").value.trim(),
+      location: currentLocation
+    };
+
+    const history = JSON.parse(localStorage.getItem("jae_google_nap_hist") || "[]");
+    history.unshift(entry);
+    localStorage.setItem("jae_google_nap_hist", JSON.stringify(history));
+    renderHistory();
+    resetTimer();
+  });
+
+  function renderHistory() {
+    const history = JSON.parse(localStorage.getItem("jae_google_nap_hist") || "[]");
+    const list = document.getElementById("historyList");
+    document.getElementById("statCount").textContent = history.length;
+
+    const totalM = history.reduce((acc, item) => acc + (item.minutes || 0), 0);
+    document.getElementById("statMins").textContent = totalM + "m";
+
+    if (history.length > 0) {
+      const avg = (history.reduce((acc, item) => acc + item.stars, 0) / history.length).toFixed(1);
+      document.getElementById("statAvg").textContent = avg + "★";
+    } else {
+      document.getElementById("statAvg").textContent = "-";
+    }
+
+    if (history.length === 0) {
+      list.innerHTML = `<div style="text-align:center; color:var(--text-muted); padding:16px; font-size:0.84rem;">${i18n[currentLang].noHistory}</div>`;
+      return;
+    }
+
+    list.innerHTML = history.map(item => `
+      <div class="history-item">
+        <div class="history-meta">
+          <strong>${item.minutes} min • ${item.date}</strong>
+          <span style="color:var(--text-muted); font-size:0.76rem;">
+            ${item.note ? item.note + " • " : ""}${item.location ? "📍 " + item.location : "🎧 " + item.sound}
+          </span>
+        </div>
+        <div class="stars">${"★".repeat(item.stars)}${"☆".repeat(5 - item.stars)}</div>
+      </div>
+    `).join("");
+  }
+
+  /* ================= GEOLOCATION ================= */
+  document.getElementById("btnGeo").addEventListener("click", () => {
+    const geoLabel = document.getElementById("geoLabel");
+    const geoCoords = document.getElementById("geoCoords");
+    if (!navigator.geolocation) {
+      geoLabel.textContent = "Geolocation API N/A";
+      return;
+    }
+    geoLabel.textContent = i18n[currentLang].geoDetecting;
+    navigator.geolocation.getCurrentPosition(
+      pos => {
+        const lat = pos.coords.latitude.toFixed(4);
+        const lon = pos.coords.longitude.toFixed(4);
+        currentLocation = `${lat}, ${lon}`;
+        geoLabel.textContent = "GPS Lock OK";
+        geoCoords.textContent = currentLocation;
+      },
+      () => {
+        geoLabel.textContent = i18n[currentLang].geoDenied;
+      },
+      { timeout: 8000 }
+    );
+  });
+
+  /* ================= EVENT BINDINGS ================= */
+  document.querySelectorAll(".preset-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".preset-btn").forEach(b => b.classList.remove("selected"));
+      btn.classList.add("selected");
+      setDuration(parseInt(btn.dataset.mins, 10));
+    });
+  });
+
+  document.getElementById("btnSetCustom").addEventListener("click", () => {
+    const val = parseInt(document.getElementById("customMins").value, 10);
+    if (val && val > 0) {
+      document.querySelectorAll(".preset-btn").forEach(b => b.classList.remove("selected"));
+      setDuration(val);
+    }
+  });
+
+  btnStartPause.addEventListener("click", () => {
+    if (isRunning) pauseTimer();
+    else startTimer();
+  });
+
+  btnReset.addEventListener("click", resetTimer);
+
+  document.querySelectorAll(".sound-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".sound-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      selectedSound = btn.dataset.sound;
+      if (isRunning || selectedSound !== "none") {
+        startAmbientSound(selectedSound);
+      } else {
+        stopAmbientAudio();
+      }
+    });
+  });
+
+  volSlider.addEventListener("input", () => {
+    if (masterGain && audioCtx) {
+      masterGain.gain.setTargetAtTime(parseFloat(volSlider.value), audioCtx.currentTime, 0.05);
+    }
+  });
+
+  fadeSlider.addEventListener("input", () => {
+    fadeVal.textContent = fadeSlider.value + "s";
+  });
+
+  document.getElementById("btnClearHist").addEventListener("click", () => {
+    localStorage.removeItem("jae_google_nap_hist");
+    renderHistory();
+  });
+
+  document.getElementById("btnExport").addEventListener("click", () => {
+    const data = localStorage.getItem("jae_google_nap_hist") || "[]";
+    const blob = new Blob([data], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "google-nap-history.json";
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+
+  /* ================= PRIMARY ADMIN ACCESS & FULL APP EXPORT ================= */
+  const PRIMARY_ADMIN_EMAIL = "dalbonjason@gmail.com";
+  const adminBar = document.getElementById("adminBar");
+  const adminIcon = document.getElementById("adminIcon");
+  const adminTitle = document.getElementById("adminTitle");
+  const adminBadge = document.getElementById("adminBadge");
+  const btnAdminLogin = document.getElementById("btnAdminLogin");
+  const btnDownloadFullApp = document.getElementById("btnDownloadFullApp");
+  const adminModal = document.getElementById("adminModal");
+  const adminEmailInput = document.getElementById("adminEmailInput");
+  const adminErrorMsg = document.getElementById("adminErrorMsg");
+
+  function setAdminSession(isUnlocked) {
+    if (isUnlocked) {
+      localStorage.setItem("jae_nap_admin_session", PRIMARY_ADMIN_EMAIL);
+      adminBar.classList.add("unlocked");
+      adminIcon.textContent = "🔓";
+      adminTitle.textContent = currentLang === "es" ? "Admin Principal Activo" : "Primary Admin Active";
+      adminBadge.textContent = PRIMARY_ADMIN_EMAIL + " • VERIFIED";
+      adminBadge.classList.add("verified");
+      btnAdminLogin.textContent = currentLang === "es" ? "Cerrar Sesión" : "Sign Out";
+      btnDownloadFullApp.classList.add("visible");
+    } else {
+      localStorage.removeItem("jae_nap_admin_session");
+      adminBar.classList.remove("unlocked");
+      adminIcon.textContent = "🔒";
+      adminTitle.textContent = currentLang === "es" ? "Acceso Admin Principal" : "Primary Admin Access";
+      adminBadge.textContent = PRIMARY_ADMIN_EMAIL;
+      adminBadge.classList.remove("verified");
+      btnAdminLogin.textContent = currentLang === "es" ? "Acceder Admin" : "Admin Access";
+      btnDownloadFullApp.classList.remove("visible");
+    }
+  }
+
+  btnAdminLogin.addEventListener("click", () => {
+    const activeAdmin = localStorage.getItem("jae_nap_admin_session");
+    if (activeAdmin === PRIMARY_ADMIN_EMAIL) {
+      setAdminSession(false);
+    } else {
+      adminEmailInput.value = PRIMARY_ADMIN_EMAIL;
+      adminErrorMsg.textContent = "";
+      adminModal.classList.add("open");
+    }
+  });
+
+  document.getElementById("btnCancelAdmin").addEventListener("click", () => {
+    adminModal.classList.remove("open");
+  });
+
+  document.getElementById("btnConfirmAdmin").addEventListener("click", () => {
+    const entered = adminEmailInput.value.trim().toLowerCase();
+    if (entered === PRIMARY_ADMIN_EMAIL) {
+      adminModal.classList.remove("open");
+      setAdminSession(true);
+    } else {
+      adminErrorMsg.textContent = currentLang === "es"
+        ? "Acceso denegado: Solo permitido para dalbonjason@gmail.com"
+        : "Access denied: Restricted to dalbonjason@gmail.com";
+    }
+  });
+
+  btnDownloadFullApp.addEventListener("click", () => {
+    if (localStorage.getItem("jae_nap_admin_session") !== PRIMARY_ADMIN_EMAIL) return;
+    const cloneDoc = document.documentElement.cloneNode(true);
+    cloneDoc.querySelectorAll(".modal-overlay").forEach(m => m.classList.remove("open"));
+    const fullSource = "<!DOCTYPE html>\n" + cloneDoc.outerHTML;
+    const blob = new Blob([fullSource], { type: "text/html;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "Google_Nap_JAE_Custom_Full_Admin.html";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  });
+
+  /* ================= HUD LANGUAGE & MODE TOGGLES ================= */
+  function applyLanguage() {
+    const dict = i18n[currentLang];
+    document.querySelectorAll("[data-i18n]").forEach(el => {
+      const key = el.getAttribute("data-i18n");
+      if (dict[key]) el.textContent = dict[key];
+    });
+    document.querySelectorAll("[data-i18n-ph]").forEach(el => {
+      const key = el.getAttribute("data-i18n-ph");
+      if (dict[key]) el.placeholder = dict[key];
+    });
+    document.getElementById("btnLang").textContent = currentLang.toUpperCase();
+    btnStartPause.textContent = isRunning ? dict.btnPause : dict.btnStart;
+    renderHistory();
+    setAdminSession(localStorage.getItem("jae_nap_admin_session") === PRIMARY_ADMIN_EMAIL);
+  }
+
+  document.getElementById("btnLang").addEventListener("click", () => {
+    currentLang = currentLang === "es" ? "en" : "es";
+    applyLanguage();
+  });
+
+  document.getElementById("btnMode").addEventListener("click", () => {
+    modeIdx = (modeIdx + 1) % modes.length;
+    const mode = modes[modeIdx];
+    document.body.className = "mode-" + mode;
+    document.getElementById("btnMode").textContent = mode.toUpperCase();
+  });
+
+  /* ================= INIT ================= */
+  document.querySelector('.sound-btn[data-sound="none"]').classList.add("active");
+  if (localStorage.getItem("jae_nap_admin_session") === PRIMARY_ADMIN_EMAIL) {
+    setAdminSession(true);
+  }
+  updateTimerUI();
+  renderHistory();
+})();
+</script>
+
+
+</body></html>

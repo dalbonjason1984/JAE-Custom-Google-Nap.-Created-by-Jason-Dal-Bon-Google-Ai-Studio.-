@@ -1,0 +1,6 @@
+{
+  "name": "Google Nap by JAE Custom",
+  "description": "Temporizador de siesta con paisajes sonoros procedurales Web Audio, música para dormir, geolocalización, historial local y tema claro/oscuro.",
+  "requestFramePermissions": ["geolocation", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
