@@ -5,22 +5,29 @@ import {
   Download,
   ExternalLink,
   FileCode2,
+  FileDown,
   FileText,
   Fingerprint,
   Send,
 } from 'lucide-react';
 import { useState } from 'react';
 import {
+  DEFAULT_SETTINGS,
+  DEFAULT_SOUND_ENHANCER,
   GOOGLE_DIRECTORY_CONTACTS,
   GOOGLE_PROPOSAL_PHASES,
   generateGoogleProposalMarkdown,
   type AppLanguage,
+  type AppMode,
   type GoogleCommercialScheme,
   type GoogleDealModel,
   type GoogleDeployChannel,
   type GoogleProposalConfig,
+  type NapSettings,
   type NapTelemetry,
+  type SoundEnhancerConfig,
 } from '../utils/napLogic';
+import { exportTechnicalAudioPdf } from '../utils/pdfGuide';
 
 interface GoogleProposalPanelProps {
   config: GoogleProposalConfig;
@@ -28,6 +35,9 @@ interface GoogleProposalPanelProps {
   telemetry: NapTelemetry;
   sha256Digest: string;
   sessionEmail: string;
+  mode?: AppMode;
+  settings?: NapSettings;
+  enhancer?: SoundEnhancerConfig;
   onUpdateConfig: (partial: Partial<GoogleProposalConfig>) => void;
   onDownloadStandaloneHtml: () => void;
 }
@@ -43,6 +53,9 @@ export function GoogleProposalPanel({
   telemetry,
   sha256Digest,
   sessionEmail,
+  mode = 'av',
+  settings = DEFAULT_SETTINGS,
+  enhancer = DEFAULT_SOUND_ENHANCER,
   onUpdateConfig,
   onDownloadStandaloneHtml,
 }: GoogleProposalPanelProps) {
@@ -127,9 +140,9 @@ export function GoogleProposalPanel({
 
   const readinessItems = [
     {
-      id: 'pwa',
-      es: 'PWA 4ta Generación + HTML5 Stand-Alone autocontenido',
-      en: '4th-Gen PWA + Self-contained HTML5 Stand-Alone build',
+      id: 'single_file',
+      es: 'App web de archivo único + HTML5 Stand-Alone autocontenido',
+      en: 'Single-file web app + Self-contained HTML5 Stand-Alone build',
     },
     {
       id: 'dsp',
@@ -296,7 +309,7 @@ export function GoogleProposalPanel({
                 [
                   { id: 'play_store_twa', label: 'Play Store TWA/AAB' },
                   { id: 'chrome_web_store', label: 'Chrome Web Store' },
-                  { id: 'pwa_cloud', label: 'PWA Cloud' },
+                  { id: 'pwa_cloud', label: en ? 'Single-File Web Cloud' : 'Web Cloud Autocontenida' },
                 ] as const
               ).map((ch) => {
                 const active = config.channels.includes(ch.id);
@@ -468,6 +481,25 @@ export function GoogleProposalPanel({
             >
               <FileCode2 className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{en ? 'Manifest .JSON' : 'Manifiesto .JSON'}</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="proposal-export-pdf-btn"
+              onClick={() =>
+                exportTechnicalAudioPdf({
+                  lang,
+                  mode,
+                  settings,
+                  enhancer,
+                  telemetry,
+                  ownerName: config.ownerName || 'Jason Dal Bon',
+                })
+              }
+              className="font-ui inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[var(--nap-line)] px-3 text-xs font-medium text-[var(--nap-ink)] transition hover:border-[var(--nap-acc)]"
+            >
+              <FileDown className="h-3.5 w-3.5 text-[#c9a45c]" aria-hidden="true" />
+              <span>{en ? 'Technical PDF' : 'PDF Técnico'}</span>
             </button>
 
             <button

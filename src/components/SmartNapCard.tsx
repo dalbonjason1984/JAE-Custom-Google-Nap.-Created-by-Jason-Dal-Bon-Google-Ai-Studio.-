@@ -1,5 +1,6 @@
-import { AlertTriangle, CheckCircle2, Mic, Play, Shield, Sparkles, Volume2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, Mic, Play, Shield, Sparkles, Volume2 } from 'lucide-react';
 import { useState } from 'react';
+import { type NapAudioEngine } from '../utils/napAudio';
 import {
   DEFAULT_SMART_NAP_INPUT,
   getAmbientLabel,
@@ -7,8 +8,10 @@ import {
   getWakeLabel,
   normalizeSmartNapAnalysis,
   type AppLanguage,
+  type AppMode,
   type Chronotype,
   type LightLevelType,
+  type NapRecord,
   type NapSettings,
   type NoiseSourceTag,
   type RoomConformationType,
@@ -17,11 +20,19 @@ import {
   type SmartNapRoomInput,
   type ThermalStateType,
 } from '../utils/napLogic';
+import { PediatricNapCalculator } from './PediatricNapCalculator';
+import { SmartNapEfficiencyDashboard } from './SmartNapEfficiencyDashboard';
 
 interface SmartNapCardProps {
   lang: AppLanguage;
   chronotype: Chronotype;
   currentDuration: number;
+  dailyGoalMin?: number;
+  currentSettings?: Partial<NapSettings>;
+  resolvedTheme?: 'light' | 'dark';
+  mode?: AppMode;
+  audioEngine?: NapAudioEngine | null;
+  history: NapRecord[];
   lastAnalysis: SmartNapAnalysis | null;
   onSaveAnalysis: (analysis: SmartNapAnalysis) => void;
   onApplyRecommendation: (partial: Partial<NapSettings>, startImmediately: boolean) => void;
@@ -36,6 +47,12 @@ export function SmartNapCard({
   lang,
   chronotype,
   currentDuration,
+  dailyGoalMin = 90,
+  currentSettings,
+  resolvedTheme = 'light',
+  mode = 'av',
+  audioEngine = null,
+  history,
   lastAnalysis,
   onSaveAnalysis,
   onApplyRecommendation,
@@ -45,6 +62,7 @@ export function SmartNapCard({
     ...DEFAULT_SMART_NAP_INPUT,
     durationMin: currentDuration,
   }));
+  const [isShieldCheckOpen, setIsShieldCheckOpen] = useState(false);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isSamplingMic, setIsSamplingMic] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -201,12 +219,12 @@ export function SmartNapCard({
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 id="smart-nap-heading" className="text-lg font-medium text-[var(--nap-ink)]">
-            {en ? 'Smart Nap · Room Vulnerability Companion' : 'Smart Nap · Análisis de Sala IA'}
+            {en ? 'Smart Nap · J-Companion' : 'Smart Nap · Acompañante J-Companion'}
           </h2>
           <p className="font-ui mt-0.5 text-xs text-[var(--nap-mute)]">
             {en
-              ? 'JAE Custom AI evaluates room acoustics, openings, and disturbance risks to shield your sleep.'
-              : 'El acompañante IA de JAE Custom analiza vulnerabilidades de tu sala para proteger tu siesta.'}
+              ? 'JAE Custom companion tending nap cycles, hour reservoir, and active-only room shielding.'
+              : 'Acompañante JAE Custom para ciclos de descanso, contenedor de horas y resguardo activo solo al dormir.'}
           </p>
         </div>
 
@@ -231,8 +249,79 @@ export function SmartNapCard({
         </button>
       </div>
 
-      {/* Room Conformation Controls */}
-      <div className="mt-4 space-y-3.5">
+      {/* Age-Based Pediatric Nap Calculator */}
+      <PediatricNapCalculator
+        lang={lang}
+        onApplyProfile={(partial, startImmediately) =>
+          onApplyRecommendation(partial, startImmediately)
+        }
+      />
+
+      {/* Nap Reservoir, Kaleidoscope & Efficiency Bench */}
+      <div className="mt-4">
+        <SmartNapEfficiencyDashboard
+          history={history}
+          lang={lang}
+          dailyGoalMin={dailyGoalMin}
+          currentSettings={currentSettings}
+          resolvedTheme={resolvedTheme}
+          mode={mode}
+          audioEngine={audioEngine}
+          onApplyOptimalPreset={(partial) => onApplyRecommendation(partial, false)}
+        />
+      </div>
+
+      {/* Active-Only Shield Check Drawer (collapsed outside active rest prep) */}
+      <div className="mt-4 border-t border-[var(--nap-line)] pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span className="font-ui flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.06em] text-[var(--nap-ink)]">
+              <Shield className="h-3.5 w-3.5 text-[#c9a45c]" aria-hidden="true" />
+              <span>
+                {en
+                  ? 'J-Companion Shield Check (Active Rest Only)'
+                  : 'Chequeo de Resguardo (Solo al preparar descanso)'}
+              </span>
+            </span>
+            <p className="font-ui mt-0.5 text-xs text-[var(--nap-mute)]">
+              {isShieldCheckOpen
+                ? en
+                  ? 'Review room openings and noise vectors strictly for this session, then close when resting.'
+                  : 'Revisa aberturas y ruidos solo para esta siesta; el resto del tiempo permanece en calma.'
+                : en
+                  ? 'Kept tucked away outside rest hours so you stay focused on calm cycles rather than risks.'
+                  : 'Permanece cerrado fuera del descanso para no pensar en riesgos ni vulnerabilidades de más.'}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            data-testid="toggle-shield-check-btn"
+            aria-expanded={isShieldCheckOpen}
+            onClick={() => setIsShieldCheckOpen((v) => !v)}
+            className={`font-ui inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-medium transition ${
+              isShieldCheckOpen ? SEL_BTN : UNSEL_BTN
+            }`}
+          >
+            <span>
+              {isShieldCheckOpen
+                ? en
+                  ? 'Close Shield Check'
+                  : 'Cerrar chequeo'
+                : en
+                  ? 'Open Shield Check'
+                  : 'Abrir chequeo de resguardo'}
+            </span>
+            {isShieldCheckOpen ? (
+              <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+          </button>
+        </div>
+
+        {isShieldCheckOpen && (
+          <div data-testid="shield-check-panel" className="mt-3.5 space-y-3.5">
         <div>
           <span className="font-ui block text-xs font-medium text-[var(--nap-mute)]">
             {en ? 'Room Conformation' : 'Tipo y conformación del cuarto'}
@@ -419,17 +508,19 @@ export function SmartNapCard({
           <span>
             {isAnalyzing
               ? en
-                ? 'Analyzing room vulnerabilities…'
-                : 'Analizando vulnerabilidades de sala…'
+                ? 'Analyzing room shield…'
+                : 'Evaluando resguardo de sala…'
               : en
-                ? 'Analyze Room with Smart Nap AI'
-                : 'Analizar sala con Smart Nap IA'}
+                ? 'Analyze Room with J-Companion AI'
+                : 'Analizar sala con J-Companion IA'}
           </span>
         </button>
+          </div>
+        )}
       </div>
 
-      {/* Structured AI Companion Results */}
-      {lastAnalysis && (
+      {/* Structured AI Companion Results (shown inside active check or when recently generated) */}
+      {isShieldCheckOpen && lastAnalysis && (
         <div className="mt-5 space-y-3 border-t border-[var(--nap-line)] pt-4">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <div className="flex items-center gap-2">

@@ -17,6 +17,7 @@ import {
   formatShareMessage,
   getAmbientLabel,
   getMusicLabel,
+  getNapMoodLabel,
   getWakeLabel,
   normalizeNapSessionAudit,
   pad2,
@@ -24,11 +25,14 @@ import {
   type ExtendedNapSessionSnapshot,
   type NapRecord,
   type NapSessionAuditReport,
+  type SmartNapAnalysis,
 } from '../utils/napLogic';
+import { PostNapImpactModule } from './PostNapImpactModule';
 
 interface NapDoneCardProps {
   record: NapRecord;
   sessionSnapshot: ExtendedNapSessionSnapshot | null;
+  smartAnalysis: SmartNapAnalysis | null;
   lang: AppLanguage;
   ownerName?: string;
   onRate: (rating: number) => void;
@@ -54,6 +58,7 @@ interface SavePickerWindow extends Window {
 export function NapDoneCard({
   record,
   sessionSnapshot,
+  smartAnalysis,
   lang,
   ownerName,
   onRate,
@@ -115,10 +120,11 @@ export function NapDoneCard({
     () =>
       buildNapSessionExportFiles({
         snapshot: effectiveSnapshot,
+        smartAnalysis,
         lang,
         ownerName,
       }),
-    [effectiveSnapshot, lang, ownerName],
+    [effectiveSnapshot, smartAnalysis, lang, ownerName],
   );
 
   const selectedPayload = useMemo(() => {
@@ -366,6 +372,10 @@ export function NapDoneCard({
         <p className="font-ui mt-1 text-xs tabular-nums text-[var(--nap-mute)]">
           {windowLabel} · {getAmbientLabel(record.amb || 'none', lang)} ·{' '}
           {getMusicLabel(record.mus || 'none', lang)} · {getWakeLabel(record.wake || 'soft', lang)}
+          {record.mood && record.mood !== 'none'
+            ? ` · ${getNapMoodLabel(record.mood, lang)}`
+            : ''}
+          {record.moodTag ? ` · ${record.moodTag}` : ''}
         </p>
 
         <p className="font-ui mt-4 text-xs font-medium uppercase tracking-[0.08em] text-[var(--nap-mute)]">
@@ -542,6 +552,13 @@ export function NapDoneCard({
           </svg>
         </div>
       </div>
+
+      {/* Post-Nap SmartNap + Device Log Sleep Efficiency Impact Module */}
+      <PostNapImpactModule
+        snapshot={effectiveSnapshot}
+        smartAnalysis={smartAnalysis}
+        lang={lang}
+      />
 
       {/* 02. Device Care Anomalies & Vulnerability Analysis */}
       <div className="mt-4 border-t border-[var(--nap-line)] pt-4 text-left">

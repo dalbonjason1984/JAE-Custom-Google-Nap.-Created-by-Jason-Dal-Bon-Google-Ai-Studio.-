@@ -1,6 +1,22 @@
+import {
+  clampBinauralAmDepthPercent,
+  clampBinauralAmRateHz,
+  clampBinauralBeatHz,
+  clampBinauralCarrierHz,
+  clampBinauralMixPercent,
+  type BinauralBandId,
+} from './binauralAudio';
+import {
+  clampRainCutoffHz,
+  clampRainIntensityPercent,
+  clampRainStormMixPercent,
+  clampStormIntensityPercent,
+} from './rainStormAudio';
+
 export type AmbientSoundId =
   | 'none'
   | 'rain'
+  | 'storm'
   | 'ocean'
   | 'pink'
   | 'brown'
@@ -18,6 +34,8 @@ export type AppMode = 'av' | 'visual' | 'audio';
 export type Chronotype = 'early' | 'balanced' | 'night';
 export type GlowLevel = 'subtle' | 'warm' | 'vivid';
 export type NoiseShieldLevel = 'off' | 'balanced' | 'heavy';
+export type BackgroundAtmosphereId = 'none' | 'forest' | 'rain' | 'ocean';
+export type NapMoodId = 'none' | 'recharge' | 'deep_reset' | 'quick_power' | 'calm_care';
 
 export interface NapSettings {
   dur: number;
@@ -25,10 +43,15 @@ export interface NapSettings {
   mus: SleepMusicId;
   wake: WakeSoundId;
   vol: number;
+  atmosphere: BackgroundAtmosphereId;
+  atmosphereVol: number;
   fadeSec: number;
   latencyMin: number;
   breathingGuide: boolean;
   noiseShield: NoiseShieldLevel;
+  mood: NapMoodId;
+  moodTag: string;
+  autoDnd: boolean;
 }
 
 export interface BioAccessSession {
@@ -103,6 +126,11 @@ export interface NapRecord {
   amb?: AmbientSoundId;
   mus?: SleepMusicId;
   wake?: WakeSoundId;
+  atmosphere?: BackgroundAtmosphereId;
+  noiseShield?: NoiseShieldLevel;
+  vol?: number;
+  mood?: NapMoodId;
+  moodTag?: string;
   note?: string;
 }
 
@@ -124,6 +152,7 @@ export const STORAGE_ACCESS_LOG_KEY = 'gnap_access_log';
 export const STORAGE_PROPOSAL_KEY = 'gnap_google_proposal';
 export const STORAGE_SMART_NAP_KEY = 'gnap_smart_nap';
 export const STORAGE_MONITORS_KEY = 'gnap_monitor_devices';
+export const STORAGE_SOUND_STUDIO_KEY = 'gnap_sound_studio';
 export const MAX_HISTORY_RENDER = 30;
 export const MAX_ACCESS_LOG = 100;
 
@@ -146,6 +175,7 @@ export const AMBIENT_OPTIONS: ReadonlyArray<{
 }> = [
   { value: 'none', es: 'Ninguno', en: 'None', emoji: '' },
   { value: 'rain', es: 'Lluvia', en: 'Rain', emoji: '🌧' },
+  { value: 'storm', es: 'Tormenta', en: 'Storm', emoji: '⛈' },
   { value: 'ocean', es: 'Océano', en: 'Ocean', emoji: '🌊' },
   { value: 'pink', es: 'Ruido rosa', en: 'Pink noise', emoji: '🌸' },
   { value: 'brown', es: 'Ruido marrón', en: 'Brown noise', emoji: '🍂' },
@@ -186,7 +216,226 @@ export const FADE_OPTIONS: ReadonlyArray<{ value: number; es: string; en: string
   { value: 30, es: '30 s', en: '30 s' },
 ];
 
-export const LATENCY_OPTIONS: ReadonlyArray<number> = [0, 5, 10, 15];
+export const LATENCY_OPTIONS: ReadonlyArray<number> = [0, 5, 10, 15, 20];
+
+export const ATMOSPHERE_OPTIONS: ReadonlyArray<{
+  value: BackgroundAtmosphereId;
+  es: string;
+  en: string;
+  emoji: string;
+}> = [
+  { value: 'none', es: 'Ninguna', en: 'None', emoji: '' },
+  { value: 'forest', es: 'Bosque', en: 'Forest', emoji: '🌲' },
+  { value: 'rain', es: 'Lluvia', en: 'Rain', emoji: '🌧' },
+  { value: 'ocean', es: 'Océano', en: 'Ocean', emoji: '🌊' },
+];
+
+export type QuickMoodPresetId =
+  | 'deep_rest'
+  | 'light_powernap'
+  | 'focus_restore'
+  | 'calm_sanctuary';
+
+export interface QuickMoodPreset {
+  id: QuickMoodPresetId;
+  es: string;
+  en: string;
+  summaryEs: string;
+  summaryEn: string;
+  emoji: string;
+  settings: Pick<
+    NapSettings,
+    | 'dur'
+    | 'amb'
+    | 'mus'
+    | 'atmosphere'
+    | 'atmosphereVol'
+    | 'vol'
+    | 'noiseShield'
+    | 'fadeSec'
+    | 'latencyMin'
+    | 'breathingGuide'
+  >;
+}
+
+export const QUICK_MOOD_PRESETS: ReadonlyArray<QuickMoodPreset> = [
+  {
+    id: 'deep_rest',
+    es: 'Descanso profundo',
+    en: 'Deep Rest',
+    summaryEs: 'Lluvia · Nana · Océano',
+    summaryEn: 'Rain · Lullaby · Ocean',
+    emoji: '🌙',
+    settings: {
+      dur: 90,
+      amb: 'rain',
+      mus: 'lull',
+      atmosphere: 'ocean',
+      atmosphereVol: 40,
+      vol: 48,
+      noiseShield: 'heavy',
+      fadeSec: 30,
+      latencyMin: 10,
+      breathingGuide: true,
+    },
+  },
+  {
+    id: 'light_powernap',
+    es: 'Powernap ligero',
+    en: 'Light Powernap',
+    summaryEs: 'Ruido rosa · Bosque',
+    summaryEn: 'Pink noise · Forest',
+    emoji: '⚡',
+    settings: {
+      dur: 20,
+      amb: 'pink',
+      mus: 'none',
+      atmosphere: 'forest',
+      atmosphereVol: 35,
+      vol: 52,
+      noiseShield: 'balanced',
+      fadeSec: 15,
+      latencyMin: 0,
+      breathingGuide: false,
+    },
+  },
+  {
+    id: 'focus_restore',
+    es: 'Restaurar foco',
+    en: 'Focus Restore',
+    summaryEs: 'Alpha 10Hz · Lluvia',
+    summaryEn: 'Alpha 10Hz · Rain',
+    emoji: '🧠',
+    settings: {
+      dur: 25,
+      amb: 'alpha10',
+      mus: 'none',
+      atmosphere: 'rain',
+      atmosphereVol: 32,
+      vol: 55,
+      noiseShield: 'balanced',
+      fadeSec: 15,
+      latencyMin: 0,
+      breathingGuide: true,
+    },
+  },
+  {
+    id: 'calm_sanctuary',
+    es: 'Calma nocturna',
+    en: 'Calm Sanctuary',
+    summaryEs: 'Marrón · Nana · Bosque',
+    summaryEn: 'Brown · Lullaby · Forest',
+    emoji: '🍼',
+    settings: {
+      dur: 45,
+      amb: 'brown',
+      mus: 'lull',
+      atmosphere: 'forest',
+      atmosphereVol: 45,
+      vol: 42,
+      noiseShield: 'heavy',
+      fadeSec: 30,
+      latencyMin: 5,
+      breathingGuide: false,
+    },
+  },
+];
+
+export function applyQuickMoodPreset(
+  current: NapSettings,
+  presetId: QuickMoodPresetId,
+): NapSettings {
+  const preset = QUICK_MOOD_PRESETS.find((item) => item.id === presetId);
+  if (!preset) return current;
+  return {
+    ...current,
+    ...preset.settings,
+  };
+}
+
+export function findMatchingQuickMoodPreset(settings: NapSettings): QuickMoodPresetId | null {
+  const match = QUICK_MOOD_PRESETS.find(
+    (preset) =>
+      preset.settings.dur === settings.dur &&
+      preset.settings.amb === settings.amb &&
+      preset.settings.mus === settings.mus &&
+      preset.settings.atmosphere === settings.atmosphere &&
+      preset.settings.noiseShield === settings.noiseShield,
+  );
+  return match ? match.id : null;
+}
+
+export interface NapMoodOption {
+  value: NapMoodId;
+  es: string;
+  en: string;
+  descEs: string;
+  descEn: string;
+  exampleEs: string;
+  exampleEn: string;
+  emoji: string;
+}
+
+export const NAP_MOOD_OPTIONS: ReadonlyArray<NapMoodOption> = [
+  {
+    value: 'recharge',
+    es: 'Recarga',
+    en: 'Recharge',
+    descEs: 'Recuperar energía tranquila junto al descanso del bebé o tras jornada intensa.',
+    descEn: 'Steady restorative energy refill alongside family or workday rest.',
+    exampleEs: 'Ej: #siestacuna · padre descansando cerca del bebé',
+    exampleEn: 'Ex: #cribnap · parent recharging near resting baby',
+    emoji: '🔋',
+  },
+  {
+    value: 'deep_reset',
+    es: 'Reseteo Profundo',
+    en: 'Deep Reset',
+    descEs: 'Pausa larga para soltar fatiga acumulada sin estímulos bruscos.',
+    descEn: 'Long restorative cycle to clear deep fatigue gently.',
+    exampleEs: 'Ej: #reseteotarde · ciclo completo 60–90m',
+    exampleEn: 'Ex: #afternoonreset · full 60–90m rest block',
+    emoji: '🌊',
+  },
+  {
+    value: 'quick_power',
+    es: 'Poder Rápido',
+    en: 'Quick Power',
+    descEs: 'Siesta breve de 10–25m para volver con lucidez y buen ánimo.',
+    descEn: 'Short 10–25m boost to return alert without grogginess.',
+    exampleEs: 'Ej: #power20 · pausa rápida antes de seguir',
+    exampleEn: 'Ex: #power20 · fast refresh before next task',
+    emoji: '⚡',
+  },
+  {
+    value: 'calm_care',
+    es: 'Cuidado en Calma',
+    en: 'Calm Care',
+    descEs: 'Descanso atento para madre, padre o hermano/a mayor cuidando el hogar.',
+    descEn: 'Watchful low-volume rest for parents or older siblings on baby watch.',
+    exampleEs: 'Ej: #hermanomayor · alerta suave sin aislar del todo',
+    exampleEn: 'Ex: #olderwatch · calm presence with clear baby cues',
+    emoji: '🤍',
+  },
+];
+
+export function sanitizeLocalMoodTag(raw: string): string {
+  const cleaned = raw
+    .trim()
+    .replace(/^#+/, '')
+    .replace(/[^a-zA-Z0-9áéíóúÁÉÍÓÚñÑüÜ_-]/g, '')
+    .slice(0, 20);
+  return cleaned ? `#${cleaned}` : '';
+}
+
+export function getNapMoodLabel(mood: NapMoodId | undefined, lang: AppLanguage): string {
+  if (!mood || mood === 'none') {
+    return lang === 'en' ? 'Untagged' : 'Sin etiqueta';
+  }
+  const found = NAP_MOOD_OPTIONS.find((item) => item.value === mood);
+  if (!found) return lang === 'en' ? 'Untagged' : 'Sin etiqueta';
+  return `${found.emoji} ${lang === 'en' ? found.en : found.es}`;
+}
 
 export const DEFAULT_SETTINGS: NapSettings = {
   dur: 30,
@@ -194,10 +443,15 @@ export const DEFAULT_SETTINGS: NapSettings = {
   mus: 'lull',
   wake: 'soft',
   vol: 50,
+  atmosphere: 'none',
+  atmosphereVol: 35,
   fadeSec: 15,
   latencyMin: 0,
   breathingGuide: false,
   noiseShield: 'balanced',
+  mood: 'none',
+  moodTag: '',
+  autoDnd: false,
 };
 
 export const DEFAULT_PROFILE: ProfileConfig = {
@@ -238,6 +492,11 @@ export function clampDurationMinutes(mins: number): number {
 
 export function clampVolume(vol: number): number {
   if (!Number.isFinite(vol)) return DEFAULT_SETTINGS.vol;
+  return Math.min(100, Math.max(5, Math.round(vol)));
+}
+
+export function clampAtmosphereVolume(vol: number): number {
+  if (!Number.isFinite(vol)) return DEFAULT_SETTINGS.atmosphereVol;
   return Math.min(100, Math.max(5, Math.round(vol)));
 }
 
@@ -296,6 +555,15 @@ export function getMusicLabel(id: SleepMusicId, lang: AppLanguage = 'es'): strin
 
 export function getWakeLabel(id: WakeSoundId, lang: AppLanguage = 'es'): string {
   const opt = WAKE_OPTIONS.find((item) => item.value === id) ?? WAKE_OPTIONS[0];
+  const text = lang === 'en' ? opt.en : opt.es;
+  return opt.emoji ? `${opt.emoji} ${text}` : text;
+}
+
+export function getAtmosphereLabel(
+  id: BackgroundAtmosphereId,
+  lang: AppLanguage = 'es',
+): string {
+  const opt = ATMOSPHERE_OPTIONS.find((item) => item.value === id) ?? ATMOSPHERE_OPTIONS[0];
   const text = lang === 'en' ? opt.en : opt.es;
   return opt.emoji ? `${opt.emoji} ${text}` : text;
 }
@@ -363,12 +631,29 @@ export function loadNapSettings(storage: StorageLike | null | undefined): NapSet
       ? parsed.latencyMin
       : DEFAULT_SETTINGS.latencyMin;
 
+  const validAtmosphere = ATMOSPHERE_OPTIONS.some((o) => o.value === parsed.atmosphere)
+    ? (parsed.atmosphere as BackgroundAtmosphereId)
+    : DEFAULT_SETTINGS.atmosphere;
+
+  const validMood: NapMoodId =
+    parsed.mood === 'recharge' ||
+    parsed.mood === 'deep_reset' ||
+    parsed.mood === 'quick_power' ||
+    parsed.mood === 'calm_care'
+      ? parsed.mood
+      : 'none';
+
   return {
     dur: typeof parsed.dur === 'number' ? clampDurationMinutes(parsed.dur) : DEFAULT_SETTINGS.dur,
     amb: validAmb === 'custom_amb' ? DEFAULT_SETTINGS.amb : validAmb,
     mus: validMus,
     wake: validWake === 'custom_wake' ? DEFAULT_SETTINGS.wake : validWake,
     vol: typeof parsed.vol === 'number' ? clampVolume(parsed.vol) : DEFAULT_SETTINGS.vol,
+    atmosphere: validAtmosphere,
+    atmosphereVol:
+      typeof parsed.atmosphereVol === 'number'
+        ? clampAtmosphereVolume(parsed.atmosphereVol)
+        : DEFAULT_SETTINGS.atmosphereVol,
     fadeSec: validFade,
     latencyMin: validLatency,
     breathingGuide:
@@ -381,6 +666,9 @@ export function loadNapSettings(storage: StorageLike | null | undefined): NapSet
       parsed.noiseShield === 'heavy'
         ? parsed.noiseShield
         : DEFAULT_SETTINGS.noiseShield,
+    mood: validMood,
+    moodTag: typeof parsed.moodTag === 'string' ? sanitizeLocalMoodTag(parsed.moodTag) : '',
+    autoDnd: typeof parsed.autoDnd === 'boolean' ? parsed.autoDnd : DEFAULT_SETTINGS.autoDnd,
   };
 }
 
@@ -389,6 +677,14 @@ export function saveNapSettings(storage: StorageLike | null | undefined, setting
     ...settings,
     amb: settings.amb === 'custom_amb' ? DEFAULT_SETTINGS.amb : settings.amb,
     wake: settings.wake === 'custom_wake' ? DEFAULT_SETTINGS.wake : settings.wake,
+    mood:
+      settings.mood === 'recharge' ||
+      settings.mood === 'deep_reset' ||
+      settings.mood === 'quick_power' ||
+      settings.mood === 'calm_care'
+        ? settings.mood
+        : 'none',
+    moodTag: sanitizeLocalMoodTag(settings.moodTag || ''),
   };
   safeWriteJson(storage, STORAGE_SETTINGS_KEY, persistable);
 }
@@ -735,7 +1031,19 @@ export function computeDurationFromWakeClock(
 
 export function exportHistoryToCsv(history: NapRecord[]): string {
   const escapeCsv = (val: string) => `"${val.replace(/"/g, '""')}"`;
-  const header = ['timestamp_iso', 'date_es', 'minutes', 'stars', 'ambient', 'music', 'wake', 'location', 'note'].join(',');
+  const header = [
+    'timestamp_iso',
+    'date_es',
+    'minutes',
+    'stars',
+    'ambient',
+    'music',
+    'wake',
+    'mood',
+    'mood_tag',
+    'location',
+    'note',
+  ].join(',');
   const rows = history
     .slice()
     .reverse()
@@ -748,6 +1056,8 @@ export function exportHistoryToCsv(history: NapRecord[]): string {
         escapeCsv(n.amb || ''),
         escapeCsv(n.mus || ''),
         escapeCsv(n.wake || ''),
+        escapeCsv(n.mood && n.mood !== 'none' ? n.mood : ''),
+        escapeCsv(n.moodTag || ''),
         escapeCsv(n.loc || ''),
         escapeCsv(n.note || ''),
       ].join(','),
@@ -861,10 +1171,10 @@ export const GOOGLE_PROPOSAL_PHASES: ReadonlyArray<{
   },
   {
     id: 2,
-    esTitle: '2. Publicación HTTPS & Validación PWA',
-    enTitle: '2. HTTPS Deployment & PWA Audit',
-    esDetail: 'Despliegue productivo HTTPS con Service Worker offline-first, Manifest y auditoría Lighthouse.',
-    enDetail: 'Production HTTPS deploy with offline-first Service Worker, Manifest, and Lighthouse check.',
+    esTitle: '2. Publicación HTTPS & Archivo Único',
+    enTitle: '2. HTTPS Deployment & Single-File App',
+    esDetail: 'Despliegue productivo HTTPS como app web de archivo único offline-first, Manifest y auditoría Lighthouse.',
+    enDetail: 'Production HTTPS deploy as an offline-first single-file web app with Manifest and Lighthouse check.',
   },
   {
     id: 3,
@@ -1019,7 +1329,9 @@ export function generateGoogleProposalMarkdown(params: {
         ? 'Google Play Store (TWA/AAB)'
         : c === 'chrome_web_store'
           ? 'Chrome Web Store'
-          : 'PWA Cloud (Offline-first)',
+          : lang === 'en'
+            ? 'Single-File Web Cloud (Offline-first)'
+            : 'Web Cloud Autocontenida (Archivo único)',
     )
     .join(', ');
 
@@ -1036,12 +1348,12 @@ export function generateGoogleProposalMarkdown(params: {
       `**Build SHA-256 Fingerprint:** ${sha256Digest || 'Pending verification'}`,
       ``,
       `## Executive Summary`,
-      `Google Nap by JAE Custom is a zero-dependency 4th-Gen Progressive Web App (PWA) and self-contained single-file HTML5 sleep & acoustic telemetry system. Audio soundscapes (Rain, Ocean LFO, Pink 1/f, Brown, White, Theta 6Hz, Alpha 10Hz, Delta 174Hz, C Pentatonic lullabies, and progressive wake chimes) are synthesized in real time via native Web Audio API without external media dependencies.`,
+      `Google Nap by JAE Custom is a zero-dependency single-file web app (HTML5 + local Web Audio DSP) designed for restorative sleep, parasympathetic breathing, and local acoustic telemetry purely in the browser. Soundscapes (Rain, Ocean LFO, Pink 1/f, Brown, White, Theta 6Hz, Alpha 10Hz, Delta 174Hz, C Pentatonic lullabies, and progressive wake chimes) are synthesized in real time via native Web Audio API without external media dependencies.`,
       ``,
       `## Live Telemetry & Readiness`,
       `- Recorded sessions: ${telemetry.totalNaps} (${telemetry.totalMinutes} total min)`,
       `- Daily goal progress: ${telemetry.todayMinutes} min (${telemetry.goalProgressPercent}%)`,
-      `- Privacy architecture: 100% client-side localStorage (gnap / gnaph / gnaps / gnap_access_log)`,
+      `- Privacy architecture: 100% client-side localStorage (gnap / gnaph / gnaps / gnap_access_log) · audio stays on-device`,
       `- Deployment progress: ${config.completedPhases.length}/6 phases completed`,
       ``,
       `## Official Google Contacts`,
@@ -1067,12 +1379,12 @@ export function generateGoogleProposalMarkdown(params: {
     `**Huella SHA-256 del Paquete:** ${sha256Digest || 'Pendiente de cálculo'}`,
     ``,
     `## Resumen Técnico y Propuesta de Valor`,
-    `Google Nap by JAE Custom es una Aplicación Web Progresiva (4th Gen PWA) offline-first y solución autocontenida HTML5/Web Audio diseñada para descanso corto, inducción respiratoria parasimpática 4-7-8 y telemetría de siestas. Su motor DSP sintetiza en tiempo real Lluvia, Océano LFO, Ruido Rosa 1/f, Ruido Marrón, Ruido Blanco, Binaural Theta 6Hz / Alpha 10Hz, Delta 174Hz, nanas pentatónicas y alarmas progresivas (incluyendo soporte de MP3 locales) sin dependencias externas.`,
+    `Google Nap by JAE Custom es una app web de archivo único autocontenida (HTML5/Web Audio DSP local en navegador, sin dependencias externas) diseñada para descanso corto, inducción respiratoria parasimpática 4-7-8 y telemetría acústica de siestas. Su motor DSP sintetiza en tiempo real Lluvia, Océano LFO, Ruido Rosa 1/f, Ruido Marrón, Ruido Blanco, Binaural Theta 6Hz / Alpha 10Hz, Delta 174Hz, nanas pentatónicas y alarmas progresivas (incluyendo soporte de MP3 locales).`,
     ``,
     `## Telemetría y Preparación Actual`,
     `- Sesiones registradas: ${telemetry.totalNaps} (${telemetry.totalMinutes} min totales)`,
     `- Meta diaria actual: ${telemetry.todayMinutes} min (${telemetry.goalProgressPercent}%)`,
-    `- Privacidad local-first: 100% cliente en localStorage (gnap / gnaph / gnaps / gnap_access_log)`,
+    `- Privacidad local-first: 100% cliente en localStorage (gnap / gnaph / gnaps / gnap_access_log) · audio procesado en dispositivo`,
     `- Avance de despliegue: ${config.completedPhases.length}/6 fases completadas`,
     ``,
     `## Directorio de Contactos y Portales Google LLC`,
@@ -1264,6 +1576,10 @@ export type MonitorBrandId =
   | 'arlo'
   | 'xiaomi_aqara'
   | 'ring'
+  | 'philips_avent'
+  | 'motorola_nursery'
+  | 'vtech'
+  | 'ezviz_reolink'
   | 'onvif_matter';
 
 export type MonitorProtocol =
@@ -1276,6 +1592,16 @@ export type MonitorProtocol =
 
 export type MonitorStatus = 'synced' | 'standby' | 'attention';
 export type MonitorCapability = 'video' | 'audio' | 'motion' | 'breathing' | 'thermal';
+export type MonitorStoreCategory = 'baby_care' | 'home_surveillance' | 'open_local';
+export type MonitorBranchId =
+  | 'nursery'
+  | 'bedroom'
+  | 'hallway'
+  | 'living'
+  | 'patio'
+  | 'studio_store';
+export type MonitorSyncChannel = 'local_lan' | 'fhss_direct' | 'mesh_thread' | 'cloud_relay';
+export type SurveillanceSyncMode = 'baby_care' | 'perimeter_watch' | 'dual_sync';
 
 export interface MonitorDevice {
   id: string;
@@ -1283,6 +1609,9 @@ export interface MonitorDevice {
   name: string;
   model: string;
   roomZone: string;
+  branchId?: MonitorBranchId;
+  syncChannel?: MonitorSyncChannel;
+  surveillanceMode?: SurveillanceSyncMode;
   protocol: MonitorProtocol;
   endpointHint: string;
   encryptedStream: boolean;
@@ -1298,8 +1627,13 @@ export interface MonitorDevice {
 export interface MonitorBrandPreset {
   brand: MonitorBrandId;
   label: string;
+  storeCategory: MonitorStoreCategory;
+  storeTagEs: string;
+  storeTagEn: string;
   defaultModel: string;
   defaultProtocol: MonitorProtocol;
+  defaultChannel: MonitorSyncChannel;
+  defaultSurveillanceMode: SurveillanceSyncMode;
   defaultEncrypted: boolean;
   hasBattery: boolean;
   capabilities: MonitorCapability[];
@@ -1307,12 +1641,84 @@ export interface MonitorBrandPreset {
   enDesc: string;
 }
 
+export interface MonitorBranchSpec {
+  id: MonitorBranchId;
+  esLabel: string;
+  enLabel: string;
+  defaultChannel: MonitorSyncChannel;
+  defaultSurveillanceMode: SurveillanceSyncMode;
+  esPurpose: string;
+  enPurpose: string;
+}
+
+export const MONITOR_BRANCH_CATALOG: ReadonlyArray<MonitorBranchSpec> = [
+  {
+    id: 'nursery',
+    esLabel: 'Cuna / Bebé',
+    enLabel: 'Nursery / Crib',
+    defaultChannel: 'fhss_direct',
+    defaultSurveillanceMode: 'baby_care',
+    esPurpose: 'Audio de llanto, respiración y temperatura junto a la cuna.',
+    enPurpose: 'Cry audio, breathing, and room temperature near the crib.',
+  },
+  {
+    id: 'bedroom',
+    esLabel: 'Dormitorio',
+    enLabel: 'Primary Bedroom',
+    defaultChannel: 'local_lan',
+    defaultSurveillanceMode: 'dual_sync',
+    esPurpose: 'Receptor local para padres o descanso compartido.',
+    enPurpose: 'Local parent receiver for shared rest & alerts.',
+  },
+  {
+    id: 'hallway',
+    esLabel: 'Pasillo / Acceso',
+    enLabel: 'Hallway / Entry',
+    defaultChannel: 'local_lan',
+    defaultSurveillanceMode: 'perimeter_watch',
+    esPurpose: 'Vigilancia de pasos, puerta principal o acceso al cuarto.',
+    enPurpose: 'Footsteps, entryway door, and corridor motion watch.',
+  },
+  {
+    id: 'living',
+    esLabel: 'Sala / Juegos',
+    enLabel: 'Living / Playroom',
+    defaultChannel: 'mesh_thread',
+    defaultSurveillanceMode: 'dual_sync',
+    esPurpose: 'Cobertura diurna de sala común y actividad familiar.',
+    enPurpose: 'Daytime common-room coverage and family activity cues.',
+  },
+  {
+    id: 'patio',
+    esLabel: 'Patio / Ventana',
+    enLabel: 'Patio / Exterior',
+    defaultChannel: 'local_lan',
+    defaultSurveillanceMode: 'perimeter_watch',
+    esPurpose: 'Detección perimetral de ruidos exteriores o acceso por jardín.',
+    enPurpose: 'Exterior sound/perimeter detection near windows or patio.',
+  },
+  {
+    id: 'studio_store',
+    esLabel: 'Local / Estudio',
+    enLabel: 'Studio / Storefront',
+    defaultChannel: 'local_lan',
+    defaultSurveillanceMode: 'perimeter_watch',
+    esPurpose: 'Comunicación local para vigilancia de tienda, taller o estudio.',
+    enPurpose: 'Local surveillance link for studio, workshop, or store counter.',
+  },
+];
+
 export const MONITOR_BRAND_CATALOG: ReadonlyArray<MonitorBrandPreset> = [
   {
     brand: 'google_nest',
     label: 'Google Nest',
+    storeCategory: 'home_surveillance',
+    storeTagEs: 'Tiendas · Hogar',
+    storeTagEn: 'Retail · Smart Home',
     defaultModel: 'Nest Cam Indoor / Hub Sense',
     defaultProtocol: 'webrtc_cloud',
+    defaultChannel: 'cloud_relay',
+    defaultSurveillanceMode: 'dual_sync',
     defaultEncrypted: true,
     hasBattery: false,
     capabilities: ['video', 'audio', 'motion', 'breathing'],
@@ -1320,10 +1726,63 @@ export const MONITOR_BRAND_CATALOG: ReadonlyArray<MonitorBrandPreset> = [
     enDesc: 'Nest camera and Sleep Sensing radar over encrypted TLS/SRTP.',
   },
   {
+    brand: 'philips_avent',
+    label: 'Philips Avent',
+    storeCategory: 'baby_care',
+    storeTagEs: 'Farmacia / Tienda Bebé',
+    storeTagEn: 'Retail Baby Store',
+    defaultModel: 'Avent Connected SCD923',
+    defaultProtocol: 'fhss_local',
+    defaultChannel: 'fhss_direct',
+    defaultSurveillanceMode: 'baby_care',
+    defaultEncrypted: true,
+    hasBattery: true,
+    capabilities: ['video', 'audio', 'thermal'],
+    esDesc: 'Monitor de tienda con enlace privado seguro FHSS + app dual.',
+    enDesc: 'Store-sold baby monitor with private secure FHSS link + dual mode.',
+  },
+  {
+    brand: 'motorola_nursery',
+    label: 'Motorola Nursery',
+    storeCategory: 'baby_care',
+    storeTagEs: 'Tiendas · Bebé',
+    storeTagEn: 'Retail Baby Care',
+    defaultModel: 'VM855 Connect Dual',
+    defaultProtocol: 'fhss_local',
+    defaultChannel: 'fhss_direct',
+    defaultSurveillanceMode: 'baby_care',
+    defaultEncrypted: true,
+    hasBattery: true,
+    capabilities: ['video', 'audio', 'motion', 'thermal'],
+    esDesc: 'Unidad portátil FHSS de alcance local para múltiples habitaciones.',
+    enDesc: 'Portable FHSS local-range monitor built for multi-room parent carry.',
+  },
+  {
+    brand: 'vtech',
+    label: 'VTech',
+    storeCategory: 'baby_care',
+    storeTagEs: 'Tiendas · Bebé',
+    storeTagEn: 'Retail Baby Care',
+    defaultModel: 'RM7764HD Pan & Tilt',
+    defaultProtocol: 'fhss_local',
+    defaultChannel: 'fhss_direct',
+    defaultSurveillanceMode: 'baby_care',
+    defaultEncrypted: true,
+    hasBattery: true,
+    capabilities: ['video', 'audio', 'motion', 'thermal'],
+    esDesc: 'Doble modo directo local sin router + alertas de sonido/movimiento.',
+    enDesc: 'Direct local parent-unit link with cry and motion alerts.',
+  },
+  {
     brand: 'nanit',
     label: 'Nanit',
+    storeCategory: 'baby_care',
+    storeTagEs: 'Tiendas · Bebé',
+    storeTagEn: 'Retail Baby Care',
     defaultModel: 'Nanit Pro Smart Monitor',
     defaultProtocol: 'webrtc_cloud',
+    defaultChannel: 'cloud_relay',
+    defaultSurveillanceMode: 'baby_care',
     defaultEncrypted: true,
     hasBattery: false,
     capabilities: ['video', 'audio', 'motion', 'breathing', 'thermal'],
@@ -1333,41 +1792,77 @@ export const MONITOR_BRAND_CATALOG: ReadonlyArray<MonitorBrandPreset> = [
   {
     brand: 'owlet',
     label: 'Owlet',
+    storeCategory: 'baby_care',
+    storeTagEs: 'Tiendas · Bebé',
+    storeTagEn: 'Retail Baby Care',
     defaultModel: 'Owlet Dream Sock + Cam 2',
     defaultProtocol: 'ble_health',
+    defaultChannel: 'fhss_direct',
+    defaultSurveillanceMode: 'baby_care',
     defaultEncrypted: true,
     hasBattery: true,
     capabilities: ['video', 'audio', 'breathing', 'thermal'],
-    esDesc: 'Sensor biométrico de bienestar por BLE y cámara auxiliar.',
-    enDesc: 'BLE biometric wellness sensor paired with nursery camera.',
+    esDesc: 'Sensor ambiental y de presencia por BLE y cámara auxiliar.',
+    enDesc: 'BLE crib comfort & presence sensor paired with nursery camera.',
   },
   {
     brand: 'eufy',
     label: 'Eufy Security / Care',
-    defaultModel: 'Eufy SpaceView / E21',
+    storeCategory: 'home_surveillance',
+    storeTagEs: 'Tiendas · Seguridad',
+    storeTagEn: 'Retail Security',
+    defaultModel: 'Eufy SpaceView / HomeBase',
     defaultProtocol: 'fhss_local',
+    defaultChannel: 'fhss_direct',
+    defaultSurveillanceMode: 'dual_sync',
     defaultEncrypted: true,
     hasBattery: true,
     capabilities: ['video', 'audio', 'motion', 'thermal'],
-    esDesc: 'Enlace local FHSS sin nube obligatoria y detección de llanto.',
-    enDesc: 'Local FHSS link with cry/motion triggers and onboard privacy.',
+    esDesc: 'Enlace local FHSS/HomeBase sin nube obligatoria y detección de llanto.',
+    enDesc: 'Local FHSS / HomeBase link with cry/motion triggers and onboard privacy.',
   },
   {
     brand: 'tapo',
     label: 'TP-Link Tapo',
+    storeCategory: 'home_surveillance',
+    storeTagEs: 'Tiendas · Electrónica',
+    storeTagEn: 'Retail Electronics',
     defaultModel: 'Tapo C225 Pan/Tilt AI',
     defaultProtocol: 'onvif_rtsp',
+    defaultChannel: 'local_lan',
+    defaultSurveillanceMode: 'perimeter_watch',
     defaultEncrypted: false,
     hasBattery: false,
     capabilities: ['video', 'audio', 'motion'],
-    esDesc: 'Vigilancia IP compatible con ONVIF/RTSP en red doméstica.',
+    esDesc: 'Vigilancia IP compatible con ONVIF/RTSP en red local.',
     enDesc: 'Home IP surveillance camera via local ONVIF/RTSP bridge.',
+  },
+  {
+    brand: 'ezviz_reolink',
+    label: 'Ezviz / Reolink',
+    storeCategory: 'home_surveillance',
+    storeTagEs: 'Tiendas · CCTV / LAN',
+    storeTagEn: 'Retail CCTV / LAN',
+    defaultModel: 'Reolink E1 Pro / Ezviz C6',
+    defaultProtocol: 'onvif_rtsp',
+    defaultChannel: 'local_lan',
+    defaultSurveillanceMode: 'perimeter_watch',
+    defaultEncrypted: true,
+    hasBattery: false,
+    capabilities: ['video', 'audio', 'motion'],
+    esDesc: 'Vigilancia multi-área por LAN/RTSP para pasillos, entradas o local.',
+    enDesc: 'Multi-area LAN/RTSP surveillance for hallways, entries, or storefronts.',
   },
   {
     brand: 'arlo',
     label: 'Arlo',
+    storeCategory: 'home_surveillance',
+    storeTagEs: 'Tiendas · Seguridad',
+    storeTagEn: 'Retail Security',
     defaultModel: 'Arlo Baby / Essential Indoor',
     defaultProtocol: 'webrtc_cloud',
+    defaultChannel: 'cloud_relay',
+    defaultSurveillanceMode: 'dual_sync',
     defaultEncrypted: true,
     hasBattery: true,
     capabilities: ['video', 'audio', 'motion', 'thermal'],
@@ -1377,19 +1872,29 @@ export const MONITOR_BRAND_CATALOG: ReadonlyArray<MonitorBrandPreset> = [
   {
     brand: 'xiaomi_aqara',
     label: 'Xiaomi / Aqara',
+    storeCategory: 'home_surveillance',
+    storeTagEs: 'Tiendas · Domótica',
+    storeTagEn: 'Retail Smart Hub',
     defaultModel: 'Aqara G3 / Mi Home Hub',
     defaultProtocol: 'matter_thread',
+    defaultChannel: 'mesh_thread',
+    defaultSurveillanceMode: 'dual_sync',
     defaultEncrypted: true,
     hasBattery: false,
     capabilities: ['video', 'audio', 'motion', 'thermal'],
-    esDesc: 'Ecosistema Matter/Zigbee para puerta, ventana y presencia.',
-    enDesc: 'Matter/Zigbee bridge for door, window, and room presence.',
+    esDesc: 'Ecosistema Matter/Zigbee para puerta, ventana y presencia local.',
+    enDesc: 'Matter/Zigbee bridge for local door, window, and room presence.',
   },
   {
     brand: 'ring',
     label: 'Ring / Blink',
+    storeCategory: 'home_surveillance',
+    storeTagEs: 'Tiendas · Seguridad',
+    storeTagEn: 'Retail Security',
     defaultModel: 'Ring Indoor Cam (2nd Gen)',
     defaultProtocol: 'webrtc_cloud',
+    defaultChannel: 'cloud_relay',
+    defaultSurveillanceMode: 'perimeter_watch',
     defaultEncrypted: true,
     hasBattery: false,
     capabilities: ['video', 'audio', 'motion'],
@@ -1399,15 +1904,109 @@ export const MONITOR_BRAND_CATALOG: ReadonlyArray<MonitorBrandPreset> = [
   {
     brand: 'onvif_matter',
     label: 'ONVIF / Matter / USB',
-    defaultModel: 'Bridge Genérico / Cámara Local',
+    storeCategory: 'open_local',
+    storeTagEs: 'Estándar Local Abierto',
+    storeTagEn: 'Open Local Standard',
+    defaultModel: 'Bridge Local / Cámara LAN',
     defaultProtocol: 'local_usb',
+    defaultChannel: 'local_lan',
+    defaultSurveillanceMode: 'dual_sync',
     defaultEncrypted: true,
     hasBattery: false,
     capabilities: ['video', 'audio'],
-    esDesc: 'Cámara local del dispositivo, RTSP estándar o puente Matter.',
-    enDesc: 'Local device camera/mic, standard ONVIF stream, or Matter hub.',
+    esDesc: 'Cámara local del dispositivo, RTSP estándar o puente Matter sin nube.',
+    enDesc: 'Local device camera/mic, standard ONVIF LAN stream, or Matter hub.',
   },
 ];
+
+export function inferMonitorBranch(roomZone: string): MonitorBranchId {
+  const z = roomZone.toLowerCase();
+  if (/cuna|crib|nursery|beb[eé]|baby/.test(z)) return 'nursery';
+  if (/pasillo|hall|entry|entrada|puerta|corridor/.test(z)) return 'hallway';
+  if (/living|sala|play|estar|comedor/.test(z)) return 'living';
+  if (/patio|jard[ií]n|exterior|outdoor|ventana|balc[oó]n/.test(z)) return 'patio';
+  if (/local|tienda|store|estudio|oficina|shop/.test(z)) return 'studio_store';
+  return 'bedroom';
+}
+
+export interface BranchSyncSummary {
+  branchId: MonitorBranchId;
+  totalDevices: number;
+  syncedCount: number;
+  attentionCount: number;
+  standbyCount: number;
+  localChannelCount: number;
+  unencryptedCount: number;
+  avgLatencyMs: number;
+  avgSignalDbm: number;
+}
+
+export function summarizeMonitorBranches(devices: MonitorDevice[]): BranchSyncSummary[] {
+  const grouped = new Map<MonitorBranchId, MonitorDevice[]>();
+  for (const dev of devices) {
+    const branchId = dev.branchId ?? inferMonitorBranch(dev.roomZone);
+    const list = grouped.get(branchId) ?? [];
+    list.push(dev);
+    grouped.set(branchId, list);
+  }
+
+  return MONITOR_BRANCH_CATALOG.filter((b) => grouped.has(b.id)).map((branch) => {
+    const list = grouped.get(branch.id)!;
+    const syncedCount = list.filter((d) => d.status === 'synced').length;
+    const attentionCount = list.filter((d) => d.status === 'attention').length;
+    const standbyCount = list.filter((d) => d.status === 'standby').length;
+    const localChannelCount = list.filter(
+      (d) => (d.syncChannel ?? 'local_lan') !== 'cloud_relay',
+    ).length;
+    const unencryptedCount = list.filter((d) => !d.encryptedStream).length;
+    const avgLatencyMs = Math.round(
+      list.reduce((acc, d) => acc + d.latencyMs, 0) / Math.max(1, list.length),
+    );
+    const avgSignalDbm = Math.round(
+      list.reduce((acc, d) => acc + d.signalDbm, 0) / Math.max(1, list.length),
+    );
+
+    return {
+      branchId: branch.id,
+      totalDevices: list.length,
+      syncedCount,
+      attentionCount,
+      standbyCount,
+      localChannelCount,
+      unencryptedCount,
+      avgLatencyMs,
+      avgSignalDbm,
+    };
+  });
+}
+
+export function syncBranchDevicesHeartbeat(
+  devices: MonitorDevice[],
+  targetBranch: MonitorBranchId | 'all' = 'all',
+  nowMs: number = Date.now(),
+): MonitorDevice[] {
+  return devices.map((dev) => {
+    const devBranch = dev.branchId ?? inferMonitorBranch(dev.roomZone);
+    if (targetBranch !== 'all' && devBranch !== targetBranch) {
+      return dev;
+    }
+    const channel = dev.syncChannel ?? 'local_lan';
+    const nextLatency =
+      dev.status === 'attention'
+        ? Math.max(320, dev.latencyMs)
+        : channel === 'fhss_direct' || dev.protocol === 'local_usb'
+          ? 24
+          : channel === 'local_lan' || channel === 'mesh_thread'
+            ? 42
+            : 84;
+    return {
+      ...dev,
+      branchId: devBranch,
+      lastHeartbeatAt: nowMs,
+      latencyMs: nextLatency,
+    };
+  });
+}
 
 export function sanitizeEndpointHint(raw: string): string {
   const trimmed = raw.trim().slice(0, 140);
@@ -1454,6 +2053,33 @@ export function loadMonitorDevices(storage: StorageLike | null | undefined): Mon
             )
           : (['video', 'audio'] as MonitorCapability[]);
 
+        const roomZone =
+          typeof item.roomZone === 'string' && item.roomZone.trim()
+            ? item.roomZone.trim().slice(0, 40)
+            : 'Dormitorio';
+        const branchId = MONITOR_BRANCH_CATALOG.some((b) => b.id === item.branchId)
+          ? (item.branchId as MonitorBranchId)
+          : inferMonitorBranch(roomZone);
+        const syncChannel: MonitorSyncChannel =
+          item.syncChannel === 'local_lan' ||
+          item.syncChannel === 'fhss_direct' ||
+          item.syncChannel === 'mesh_thread' ||
+          item.syncChannel === 'cloud_relay'
+            ? item.syncChannel
+            : protocol === 'fhss_local' || protocol === 'ble_health'
+              ? 'fhss_direct'
+              : protocol === 'matter_thread'
+                ? 'mesh_thread'
+                : protocol === 'webrtc_cloud'
+                  ? 'cloud_relay'
+                  : 'local_lan';
+        const surveillanceMode: SurveillanceSyncMode =
+          item.surveillanceMode === 'baby_care' ||
+          item.surveillanceMode === 'perimeter_watch' ||
+          item.surveillanceMode === 'dual_sync'
+            ? item.surveillanceMode
+            : 'dual_sync';
+
         return {
           id: typeof item.id === 'string' && item.id ? item.id.slice(0, 48) : `dev-${Date.now()}`,
           brand,
@@ -1465,10 +2091,10 @@ export function loadMonitorDevices(storage: StorageLike | null | undefined): Mon
             typeof item.model === 'string' && item.model.trim()
               ? item.model.trim().slice(0, 60)
               : 'Smart Monitor',
-          roomZone:
-            typeof item.roomZone === 'string' && item.roomZone.trim()
-              ? item.roomZone.trim().slice(0, 40)
-              : 'Dormitorio',
+          roomZone,
+          branchId,
+          syncChannel,
+          surveillanceMode,
           protocol,
           endpointHint:
             typeof item.endpointHint === 'string' ? sanitizeEndpointHint(item.endpointHint) : '',
@@ -1756,6 +2382,7 @@ function escapeHtmlSafe(val: string): string {
 
 export function buildNapSessionExportFiles(params: {
   snapshot: ExtendedNapSessionSnapshot;
+  smartAnalysis?: SmartNapAnalysis | null;
   lang: AppLanguage;
   ownerName?: string;
 }): {
@@ -1764,7 +2391,7 @@ export function buildNapSessionExportFiles(params: {
   markdownContent: string;
   htmlContent: string;
 } {
-  const { snapshot, lang, ownerName } = params;
+  const { snapshot, smartAnalysis = null, lang, ownerName } = params;
   const en = lang === 'en';
   const dt = new Date(snapshot.startedAt);
   const stamp = `${dt.getFullYear()}${pad2(dt.getMonth() + 1)}${pad2(dt.getDate())}-${pad2(dt.getHours())}${pad2(dt.getMinutes())}`;
@@ -1778,6 +2405,11 @@ export function buildNapSessionExportFiles(params: {
     snapshot.auditReport && snapshot.auditReport.deviceAnomalies.length > 0
       ? snapshot.auditReport.deviceAnomalies
       : baselineFindings;
+  const postNapImpact = analyzePostNapSession({
+    snapshot,
+    smartAnalysis,
+    lang,
+  });
 
   const jsonPayload = {
     app: 'Google Nap by JAE Custom',
@@ -1797,9 +2429,13 @@ export function buildNapSessionExportFiles(params: {
       wakeSound: snapshot.record.wake || 'soft',
       noiseShield: snapshot.noiseShield,
       mitigatedSpikes: snapshot.mitigatedSpikes,
+      mood: snapshot.record.mood && snapshot.record.mood !== 'none' ? snapshot.record.mood : null,
+      moodTag: snapshot.record.moodTag || null,
     },
     synchronizedDevices: snapshot.syncedDevices,
     events: snapshot.events,
+    smartNapAssessment: smartAnalysis,
+    postNapImpact,
     careAudit: snapshot.auditReport ?? {
       careSafetyScore: Math.max(35, 100 - anomalies.length * 14),
       overallStatus: anomalies.some((a) => a.severity === 'high')
@@ -1818,8 +2454,16 @@ export function buildNapSessionExportFiles(params: {
     ``,
     `- **${en ? 'Session Window' : 'Ventana de siesta'}:** ${startClock} – ${endClock} (${snapshot.record.min} min)`,
     `- **${en ? 'Soundscape & Shield' : 'Paisaje sonoro y escudo'}:** ${getAmbientLabel(snapshot.record.amb || 'none', lang)} · ${getMusicLabel(snapshot.record.mus || 'none', lang)} · ${snapshot.noiseShield} (${snapshot.mitigatedSpikes} ${en ? 'mitigated spikes' : 'picos mitigados'})`,
+    `- **${en ? 'Realized Sleep Efficiency' : 'Eficiencia real de descanso'}:** ${postNapImpact.breakdown.realizedEfficiency}% (${en ? 'Baseline' : 'Base'}: ${postNapImpact.breakdown.baselineEfficiency}%, ${en ? 'Delta' : 'Impacto'}: ${postNapImpact.breakdown.netImpactDelta >= 0 ? `+${postNapImpact.breakdown.netImpactDelta}` : postNapImpact.breakdown.netImpactDelta}%)`,
     `- **${en ? 'Rating & Note' : 'Calificación y nota'}:** ${snapshot.record.q > 0 ? `${snapshot.record.q}/5 ⭐` : en ? 'Unrated' : 'Sin calificar'}${snapshot.record.note ? ` · "${snapshot.record.note}"` : ''}`,
     snapshot.record.loc ? `- **${en ? 'Location' : 'Ubicación'}:** ${snapshot.record.loc}` : '',
+    ``,
+    `## ${en ? 'Post-Nap Efficiency & Environment Impact' : 'Impacto Post-Siesta en la Eficiencia del Descanso'}`,
+    postNapImpact.efficiencySummary,
+    ...postNapImpact.findings.map(
+      (f) =>
+        `- **[${f.severity.toUpperCase()} · ${f.source}] ${f.title} (${f.efficiencyImpactPts}%):** ${f.detail} — *${en ? 'Impact' : 'Efecto'}:* ${f.sleepImpactText} — *${en ? 'Action' : 'Acción'}:* ${f.remediation}`,
+    ),
     ``,
     `## ${en ? 'Synchronized Monitoring & Surveillance Devices' : 'Dispositivos de Monitorización y Vigilancia'} (${snapshot.syncedDevices.length})`,
     ...snapshot.syncedDevices.map(
@@ -1863,6 +2507,16 @@ export function buildNapSessionExportFiles(params: {
           .join('')
       : `<li>${escapeHtmlSafe(en ? 'No anomalies or vulnerabilities detected across synced monitors.' : 'No se detectaron anomalías ni vulnerabilidades en los monitores sincronizados.')}</li>`;
 
+  const impactItemsHtml =
+    postNapImpact.findings.length > 0
+      ? postNapImpact.findings
+          .map(
+            (f) =>
+              `<li><strong>[${escapeHtmlSafe(f.severity.toUpperCase())}] ${escapeHtmlSafe(f.title)} (${f.efficiencyImpactPts}%)</strong>: ${escapeHtmlSafe(f.detail)}<br/><small>${escapeHtmlSafe(f.sleepImpactText)} → ${escapeHtmlSafe(f.remediation)}</small></li>`,
+          )
+          .join('')
+      : `<li>${escapeHtmlSafe(en ? 'No environmental or device penalties detected during rest.' : 'Sin penalizaciones ambientales ni de dispositivos durante el descanso.')}</li>`;
+
   const htmlContent = `<!doctype html>
 <html lang="${lang}">
 <head>
@@ -1880,7 +2534,12 @@ export function buildNapSessionExportFiles(params: {
 </head>
 <body>
   <h1>Google Nap · ${escapeHtmlSafe(en ? 'Complete Nap Session Report' : 'Informe Total de Sesión de Siesta')}</h1>
-  <p><small>${escapeHtmlSafe(startClock)} – ${escapeHtmlSafe(endClock)} · ${snapshot.record.min} min · Shield: ${escapeHtmlSafe(snapshot.noiseShield)} (${snapshot.mitigatedSpikes} ${escapeHtmlSafe(en ? 'spikes mitigated' : 'picos mitigados')})</small></p>
+  <p><small>${escapeHtmlSafe(startClock)} – ${escapeHtmlSafe(endClock)} · ${snapshot.record.min} min · Shield: ${escapeHtmlSafe(snapshot.noiseShield)} (${snapshot.mitigatedSpikes} ${escapeHtmlSafe(en ? 'spikes mitigated' : 'picos mitigados')}) · ${escapeHtmlSafe(en ? 'Realized Efficiency' : 'Eficiencia Real')}: ${postNapImpact.breakdown.realizedEfficiency}%</small></p>
+  <div class="card">
+    <h2>${escapeHtmlSafe(en ? 'Post-Nap Efficiency & Environment Impact' : 'Impacto Post-Siesta en Eficiencia de Sueño')}</h2>
+    <p>${escapeHtmlSafe(postNapImpact.efficiencySummary)}</p>
+    <ul>${impactItemsHtml}</ul>
+  </div>
   <div class="card">
     <h2>${escapeHtmlSafe(en ? 'Care & Device Anomaly Analysis' : 'Análisis de Cuidado, Anomalías y Vulnerabilidades')}</h2>
     ${snapshot.auditReport?.sessionNarrative ? `<p>${escapeHtmlSafe(snapshot.auditReport.sessionNarrative)}</p>` : ''}
@@ -1900,5 +2559,2594 @@ export function buildNapSessionExportFiles(params: {
   return { baseFileName, jsonContent, markdownContent, htmlContent };
 }
 
+export type ListenerPersonaId = 'adult_self' | 'mother' | 'father';
+export type VariationPatternId = 'steady' | 'breathing_swell' | 'organic_drift' | 'horizon_tide';
+export type QuickSoundRefinement = 'less_pointy' | 'calmer' | 'less_buzz' | 'warmer';
 
+export interface SoundEnhancerConfig {
+  listenerPersona: ListenerPersonaId;
+  variationPattern: VariationPatternId;
+  variationDepthPercent: number;
+  variationCycleSec: number;
+  lowCutHz: number;
+  highCutHz: number;
+  antiPointyPercent: number;
+  antiBuzzPercent: number;
+  calmnessPercent: number;
+  warmthPercent: number;
+  minLoudnessLufs: number;
+  maxLoudnessLufs: number;
+  peakCeilingDbtp: number;
+  scenePrompt: string;
+  sceneReference: string;
+  sceneFileName: string | null;
+  sceneLayerTitle: string;
+  sceneSummary: string;
+  customRefMixPercent: number;
+  customRefActive: boolean;
+  binauralEnabled: boolean;
+  binauralBand: BinauralBandId;
+  binauralBeatHz: number;
+  binauralCarrierHz: number;
+  binauralMixPercent: number;
+  binauralAmEnabled: boolean;
+  binauralAmRateHz: number;
+  binauralAmDepthPercent: number;
+  rainStormEnabled: boolean;
+  rainCutoffHz: number;
+  rainIntensityPercent: number;
+  stormIntensityPercent: number;
+  rainStormMixPercent: number;
+}
+
+export const PERSONA_STUDIO_PRESETS: Record<
+  ListenerPersonaId,
+  {
+    esLabel: string;
+    enLabel: string;
+    esDesc: string;
+    enDesc: string;
+    defaults: Pick<
+      SoundEnhancerConfig,
+      | 'variationPattern'
+      | 'variationDepthPercent'
+      | 'variationCycleSec'
+      | 'lowCutHz'
+      | 'highCutHz'
+      | 'antiPointyPercent'
+      | 'antiBuzzPercent'
+      | 'calmnessPercent'
+      | 'warmthPercent'
+      | 'minLoudnessLufs'
+      | 'maxLoudnessLufs'
+      | 'peakCeilingDbtp'
+    >;
+  }
+> = {
+  adult_self: {
+    esLabel: 'Usuario adulto',
+    enLabel: 'Adult sleeper',
+    esDesc: 'Rango amplio envolvente (-26 a -14 LUFS) con caída suave de agudos.',
+    enDesc: 'Full enveloping range (-26 to -14 LUFS) with gentle high-end roll-off.',
+    defaults: {
+      variationPattern: 'organic_drift',
+      variationDepthPercent: 22,
+      variationCycleSec: 18,
+      lowCutHz: 48,
+      highCutHz: 2900,
+      antiPointyPercent: 68,
+      antiBuzzPercent: 72,
+      calmnessPercent: 78,
+      warmthPercent: 64,
+      minLoudnessLufs: -26,
+      maxLoudnessLufs: -14,
+      peakCeilingDbtp: -1,
+    },
+  },
+  mother: {
+    esLabel: 'Madre (alerta suave)',
+    enLabel: 'Mother (crib-aware)',
+    esDesc: 'Límite máximo -18 LUFS y ventana media transparente para percibir al bebé.',
+    enDesc: '-18 LUFS ceiling and clear vocal transparency so baby cues stay audible.',
+    defaults: {
+      variationPattern: 'breathing_swell',
+      variationDepthPercent: 14,
+      variationCycleSec: 16,
+      lowCutHz: 75,
+      highCutHz: 2350,
+      antiPointyPercent: 82,
+      antiBuzzPercent: 84,
+      calmnessPercent: 88,
+      warmthPercent: 56,
+      minLoudnessLufs: -30,
+      maxLoudnessLufs: -18,
+      peakCeilingDbtp: -2,
+    },
+  },
+  father: {
+    esLabel: 'Padre (escudo grave)',
+    enLabel: 'Father (low-shield)',
+    esDesc: 'Estabilización grave sin zumbido (-28 a -15 LUFS) ideal contra ruido urbano.',
+    enDesc: 'Buzz-free low stabilization (-28 to -15 LUFS) for street noise masking.',
+    defaults: {
+      variationPattern: 'horizon_tide',
+      variationDepthPercent: 18,
+      variationCycleSec: 22,
+      lowCutHz: 58,
+      highCutHz: 2650,
+      antiPointyPercent: 74,
+      antiBuzzPercent: 78,
+      calmnessPercent: 82,
+      warmthPercent: 70,
+      minLoudnessLufs: -28,
+      maxLoudnessLufs: -15,
+      peakCeilingDbtp: -1.5,
+    },
+  },
+};
+
+export const DEFAULT_SOUND_ENHANCER: SoundEnhancerConfig = {
+  listenerPersona: 'adult_self',
+  ...PERSONA_STUDIO_PRESETS.adult_self.defaults,
+  scenePrompt: '',
+  sceneReference: '',
+  sceneFileName: null,
+  sceneLayerTitle: 'CALM MASTER BUS',
+  sceneSummary: '',
+  customRefMixPercent: 45,
+  customRefActive: false,
+  binauralEnabled: false,
+  binauralBand: 'theta',
+  binauralBeatHz: 6,
+  binauralCarrierHz: 180,
+  binauralMixPercent: 24,
+  binauralAmEnabled: false,
+  binauralAmRateHz: 0.3,
+  binauralAmDepthPercent: 32,
+  rainStormEnabled: false,
+  rainCutoffHz: 1850,
+  rainIntensityPercent: 62,
+  stormIntensityPercent: 34,
+  rainStormMixPercent: 48,
+};
+
+function clampNumber(val: unknown, min: number, max: number, fallback: number): number {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
+  return Math.min(max, Math.max(min, val));
+}
+
+export function clampSoundEnhancerConfig(raw: Partial<SoundEnhancerConfig>): SoundEnhancerConfig {
+  const persona: ListenerPersonaId =
+    raw.listenerPersona === 'mother' || raw.listenerPersona === 'father'
+      ? raw.listenerPersona
+      : 'adult_self';
+  const pattern: VariationPatternId =
+    raw.variationPattern === 'steady' ||
+    raw.variationPattern === 'breathing_swell' ||
+    raw.variationPattern === 'horizon_tide'
+      ? raw.variationPattern
+      : 'organic_drift';
+
+  const minLufs = Math.round(clampNumber(raw.minLoudnessLufs, -36, -16, DEFAULT_SOUND_ENHANCER.minLoudnessLufs));
+  const maxLufsRaw = Math.round(clampNumber(raw.maxLoudnessLufs, -28, -12, DEFAULT_SOUND_ENHANCER.maxLoudnessLufs));
+  const maxLoudnessLufs = Math.max(minLufs + 2, maxLufsRaw);
+
+  return {
+    listenerPersona: persona,
+    variationPattern: pattern,
+    variationDepthPercent: Math.round(
+      clampNumber(raw.variationDepthPercent, 0, 65, DEFAULT_SOUND_ENHANCER.variationDepthPercent),
+    ),
+    variationCycleSec: Math.round(
+      clampNumber(raw.variationCycleSec, 6, 45, DEFAULT_SOUND_ENHANCER.variationCycleSec),
+    ),
+    lowCutHz: Math.round(clampNumber(raw.lowCutHz, 20, 240, DEFAULT_SOUND_ENHANCER.lowCutHz)),
+    highCutHz: Math.round(clampNumber(raw.highCutHz, 900, 12000, DEFAULT_SOUND_ENHANCER.highCutHz)),
+    antiPointyPercent: Math.round(
+      clampNumber(raw.antiPointyPercent, 0, 100, DEFAULT_SOUND_ENHANCER.antiPointyPercent),
+    ),
+    antiBuzzPercent: Math.round(
+      clampNumber(raw.antiBuzzPercent, 0, 100, DEFAULT_SOUND_ENHANCER.antiBuzzPercent),
+    ),
+    calmnessPercent: Math.round(
+      clampNumber(raw.calmnessPercent, 0, 100, DEFAULT_SOUND_ENHANCER.calmnessPercent),
+    ),
+    warmthPercent: Math.round(
+      clampNumber(raw.warmthPercent, 0, 100, DEFAULT_SOUND_ENHANCER.warmthPercent),
+    ),
+    minLoudnessLufs: minLufs,
+    maxLoudnessLufs: Math.min(-12, maxLoudnessLufs),
+    peakCeilingDbtp: Number(
+      clampNumber(raw.peakCeilingDbtp, -6, -0.5, DEFAULT_SOUND_ENHANCER.peakCeilingDbtp).toFixed(1),
+    ),
+    scenePrompt:
+      typeof raw.scenePrompt === 'string' ? raw.scenePrompt.trim().slice(0, 280) : '',
+    sceneReference:
+      typeof raw.sceneReference === 'string' ? raw.sceneReference.trim().slice(0, 160) : '',
+    sceneFileName:
+      typeof raw.sceneFileName === 'string' && raw.sceneFileName.trim()
+        ? raw.sceneFileName.trim().slice(0, 80)
+        : null,
+    sceneLayerTitle:
+      typeof raw.sceneLayerTitle === 'string' && raw.sceneLayerTitle.trim()
+        ? raw.sceneLayerTitle.trim().slice(0, 36).toUpperCase()
+        : DEFAULT_SOUND_ENHANCER.sceneLayerTitle,
+    sceneSummary:
+      typeof raw.sceneSummary === 'string' ? raw.sceneSummary.trim().slice(0, 320) : '',
+    customRefMixPercent: Math.round(
+      clampNumber(raw.customRefMixPercent, 5, 100, DEFAULT_SOUND_ENHANCER.customRefMixPercent),
+    ),
+    customRefActive: Boolean(raw.customRefActive),
+    binauralEnabled: Boolean(raw.binauralEnabled),
+    binauralBand:
+      raw.binauralBand === 'delta' || raw.binauralBand === 'alpha'
+        ? raw.binauralBand
+        : 'theta',
+    binauralBeatHz: clampBinauralBeatHz(
+      raw.binauralBeatHz ??
+        (raw.binauralBand === 'delta'
+          ? 2
+          : raw.binauralBand === 'alpha'
+            ? 10
+            : 6),
+      raw.binauralBand === 'delta' || raw.binauralBand === 'alpha'
+        ? raw.binauralBand
+        : 'theta',
+    ),
+    binauralCarrierHz: clampBinauralCarrierHz(
+      raw.binauralCarrierHz ??
+        (raw.binauralBand === 'delta'
+          ? 144
+          : raw.binauralBand === 'alpha'
+            ? 200
+            : 180),
+    ),
+    binauralMixPercent: clampBinauralMixPercent(
+      raw.binauralMixPercent ?? DEFAULT_SOUND_ENHANCER.binauralMixPercent,
+    ),
+    binauralAmEnabled: Boolean(raw.binauralAmEnabled),
+    binauralAmRateHz: clampBinauralAmRateHz(
+      raw.binauralAmRateHz ?? DEFAULT_SOUND_ENHANCER.binauralAmRateHz,
+    ),
+    binauralAmDepthPercent: clampBinauralAmDepthPercent(
+      raw.binauralAmDepthPercent ?? DEFAULT_SOUND_ENHANCER.binauralAmDepthPercent,
+    ),
+    rainStormEnabled: Boolean(raw.rainStormEnabled),
+    rainCutoffHz: clampRainCutoffHz(
+      raw.rainCutoffHz ?? DEFAULT_SOUND_ENHANCER.rainCutoffHz,
+    ),
+    rainIntensityPercent: clampRainIntensityPercent(
+      raw.rainIntensityPercent ?? DEFAULT_SOUND_ENHANCER.rainIntensityPercent,
+    ),
+    stormIntensityPercent: clampStormIntensityPercent(
+      raw.stormIntensityPercent ?? DEFAULT_SOUND_ENHANCER.stormIntensityPercent,
+    ),
+    rainStormMixPercent: clampRainStormMixPercent(
+      raw.rainStormMixPercent ?? DEFAULT_SOUND_ENHANCER.rainStormMixPercent,
+    ),
+  };
+}
+
+export function applyQuickSoundRefinement(
+  current: SoundEnhancerConfig,
+  kind: QuickSoundRefinement,
+): SoundEnhancerConfig {
+  if (kind === 'less_pointy') {
+    return clampSoundEnhancerConfig({
+      ...current,
+      antiPointyPercent: Math.min(100, current.antiPointyPercent + 18),
+      highCutHz: Math.max(1200, Math.round(current.highCutHz * 0.78)),
+      calmnessPercent: Math.min(100, current.calmnessPercent + 8),
+    });
+  }
+  if (kind === 'calmer') {
+    return clampSoundEnhancerConfig({
+      ...current,
+      calmnessPercent: Math.min(100, current.calmnessPercent + 18),
+      variationDepthPercent: Math.max(4, current.variationDepthPercent - 8),
+      variationCycleSec: Math.min(45, current.variationCycleSec + 6),
+      highCutHz: Math.max(1300, Math.round(current.highCutHz * 0.88)),
+    });
+  }
+  if (kind === 'less_buzz') {
+    return clampSoundEnhancerConfig({
+      ...current,
+      antiBuzzPercent: Math.min(100, current.antiBuzzPercent + 20),
+      lowCutHz: Math.min(220, current.lowCutHz + 32),
+    });
+  }
+  return clampSoundEnhancerConfig({
+    ...current,
+    warmthPercent: Math.min(100, current.warmthPercent + 16),
+    antiPointyPercent: Math.min(100, current.antiPointyPercent + 8),
+  });
+}
+
+export function loadSoundEnhancerConfig(
+  storage: StorageLike | null | undefined,
+): SoundEnhancerConfig {
+  const parsed = safeParseJson<SoundEnhancerConfig>(storage, STORAGE_SOUND_STUDIO_KEY);
+  if (!parsed) return { ...DEFAULT_SOUND_ENHANCER };
+  return clampSoundEnhancerConfig(parsed);
+}
+
+export function saveSoundEnhancerConfig(
+  storage: StorageLike | null | undefined,
+  config: SoundEnhancerConfig,
+): void {
+  safeWriteJson(storage, STORAGE_SOUND_STUDIO_KEY, clampSoundEnhancerConfig(config));
+}
+
+export type AmbientNoiseStatusLevel = 'calm' | 'elevated' | 'intrusion';
+
+export interface AmbientNoiseReading {
+  dbEstimate: number;
+  normalizedLevel: number;
+  thresholdDb: number;
+  status: AmbientNoiseStatusLevel;
+  intrusionDetected: boolean;
+}
+
+export function evaluateAmbientNoiseLevel(params: {
+  micActive: boolean;
+  micRms: number;
+  noiseShield: NoiseShieldLevel;
+  shieldBoost: number;
+}): AmbientNoiseReading {
+  const thresholdDb =
+    params.noiseShield === 'heavy' ? 52 : params.noiseShield === 'balanced' ? 58 : 64;
+
+  let dbEstimate = 31;
+  if (params.micActive) {
+    const clampedRms = Math.min(0.8, Math.max(0.001, params.micRms));
+    const rawDb = 20 * Math.log10(clampedRms) + 84;
+    dbEstimate = Math.round(Math.min(92, Math.max(28, rawDb)));
+  } else if (params.shieldBoost > 0.02) {
+    dbEstimate = thresholdDb + Math.round(params.shieldBoost * 36);
+  }
+
+  const normalizedLevel = Number(Math.min(1, Math.max(0.04, (dbEstimate - 26) / 62)).toFixed(2));
+  const spikeActive = params.shieldBoost > 0.02;
+  const intrusionDetected = spikeActive || (params.micActive && dbEstimate >= thresholdDb);
+  const status: AmbientNoiseStatusLevel = intrusionDetected
+    ? 'intrusion'
+    : dbEstimate >= thresholdDb - 9
+      ? 'elevated'
+      : 'calm';
+
+  return {
+    dbEstimate,
+    normalizedLevel,
+    thresholdDb,
+    status,
+    intrusionDetected,
+  };
+}
+
+export type CorrelationDimensionId =
+  | 'ambient'
+  | 'music'
+  | 'atmosphere'
+  | 'noiseShield'
+  | 'mood'
+  | 'durationBucket'
+  | 'timeOfDay';
+
+export interface EnvironmentCorrelationItem {
+  dimension: CorrelationDimensionId;
+  key: string;
+  labelEs: string;
+  labelEn: string;
+  sessionCount: number;
+  ratedCount: number;
+  avgQuality: number | null;
+  efficiencyScore: number;
+}
+
+export interface EfficiencyTimelinePoint {
+  id: number;
+  dateLabelEs: string;
+  dateLabelEn: string;
+  min: number;
+  quality: number;
+  efficiency: number;
+  amb?: AmbientSoundId;
+  mus?: SleepMusicId;
+  atmosphere?: BackgroundAtmosphereId;
+  noiseShield?: NoiseShieldLevel;
+  mood?: NapMoodId;
+}
+
+export interface SleepEfficiencyDashboardData {
+  totalSessions: number;
+  ratedSessions: number;
+  overallEfficiency: number;
+  avgQualityStars: number | null;
+  bestAmbient: EnvironmentCorrelationItem | null;
+  bestMusic: EnvironmentCorrelationItem | null;
+  bestAtmosphere: EnvironmentCorrelationItem | null;
+  bestShield: EnvironmentCorrelationItem | null;
+  bestMood: EnvironmentCorrelationItem | null;
+  bestDurationBucket: EnvironmentCorrelationItem | null;
+  bestTimeWindow: EnvironmentCorrelationItem | null;
+  ambientCorrelations: EnvironmentCorrelationItem[];
+  musicCorrelations: EnvironmentCorrelationItem[];
+  atmosphereCorrelations: EnvironmentCorrelationItem[];
+  shieldCorrelations: EnvironmentCorrelationItem[];
+  moodCorrelations: EnvironmentCorrelationItem[];
+  durationCorrelations: EnvironmentCorrelationItem[];
+  timeOfDayCorrelations: EnvironmentCorrelationItem[];
+  timelinePoints: EfficiencyTimelinePoint[];
+  insightsEs: string[];
+  insightsEn: string[];
+  optimalPreset: Partial<NapSettings> | null;
+}
+
+function computeSingleNapEfficiency(record: NapRecord): number {
+  const mins = Math.max(0, record.min || 0);
+  // Ideal restorative nap bands: 15-30m power nap or 75-100m full REM cycle
+  let durationScore = 14;
+  if (mins < 5) {
+    durationScore = 6;
+  } else if (mins >= 15 && mins <= 35) {
+    durationScore = 25;
+  } else if (mins >= 75 && mins <= 105) {
+    durationScore = 25;
+  } else if (mins > 35 && mins < 75) {
+    durationScore = 20;
+  } else {
+    durationScore = 18;
+  }
+
+  if (record.q > 0) {
+    const qualityScore = (Math.min(5, Math.max(1, record.q)) / 5) * 75;
+    return Math.round(Math.min(100, qualityScore + durationScore));
+  }
+  return Math.round(Math.min(82, 46 + durationScore));
+}
+
+function getDurationBucketInfo(min: number): { key: string; es: string; en: string } {
+  if (min <= 20) return { key: 'power_10_20', es: 'Power Nap (≤20m)', en: 'Power Nap (≤20m)' };
+  if (min <= 35) return { key: 'ideal_21_35', es: 'Ideal (21–35m)', en: 'Ideal (21–35m)' };
+  if (min <= 60) return { key: 'deep_36_60', es: 'Profunda (36–60m)', en: 'Deep (36–60m)' };
+  return { key: 'rem_61_plus', es: 'Ciclo REM (>60m)', en: 'REM Cycle (>60m)' };
+}
+
+function getTimeWindowInfo(timestampMs: number): { key: string; es: string; en: string } {
+  const hour = new Date(timestampMs).getHours();
+  if (hour >= 6 && hour < 12) return { key: 'morning', es: 'Mañana (06–12h)', en: 'Morning (06–12h)' };
+  if (hour >= 12 && hour < 17) return { key: 'early_afternoon', es: 'Siesta Tarde (12–17h)', en: 'Afternoon (12–17h)' };
+  if (hour >= 17 && hour < 21) return { key: 'evening', es: 'Atardecer (17–21h)', en: 'Evening (17–21h)' };
+  return { key: 'night', es: 'Nocturna (21–06h)', en: 'Night (21–06h)' };
+}
+
+function getShieldText(shield: NoiseShieldLevel): { es: string; en: string } {
+  if (shield === 'heavy') return { es: 'Escudo Intenso', en: 'Heavy Shield' };
+  if (shield === 'balanced') return { es: 'Escudo Equilibrado', en: 'Balanced Shield' };
+  return { es: 'Sin escudo', en: 'Shield Off' };
+}
+
+export function analyzeSleepEfficiencyCorrelations(
+  history: NapRecord[],
+): SleepEfficiencyDashboardData {
+  if (history.length === 0) {
+    return {
+      totalSessions: 0,
+      ratedSessions: 0,
+      overallEfficiency: 0,
+      avgQualityStars: null,
+      bestAmbient: null,
+      bestMusic: null,
+      bestAtmosphere: null,
+      bestShield: null,
+      bestMood: null,
+      bestDurationBucket: null,
+      bestTimeWindow: null,
+      ambientCorrelations: [],
+      musicCorrelations: [],
+      atmosphereCorrelations: [],
+      shieldCorrelations: [],
+      moodCorrelations: [],
+      durationCorrelations: [],
+      timeOfDayCorrelations: [],
+      timelinePoints: [],
+      insightsEs: [],
+      insightsEn: [],
+      optimalPreset: null,
+    };
+  }
+
+  type BucketAcc = {
+    dimension: CorrelationDimensionId;
+    key: string;
+    labelEs: string;
+    labelEn: string;
+    effSum: number;
+    sessionCount: number;
+    qSum: number;
+    ratedCount: number;
+  };
+
+  const buckets = new Map<string, BucketAcc>();
+  const addSample = (
+    dimension: CorrelationDimensionId,
+    key: string,
+    labelEs: string,
+    labelEn: string,
+    eff: number,
+    q: number,
+  ) => {
+    const id = `${dimension}:${key}`;
+    const existing = buckets.get(id) ?? {
+      dimension,
+      key,
+      labelEs,
+      labelEn,
+      effSum: 0,
+      sessionCount: 0,
+      qSum: 0,
+      ratedCount: 0,
+    };
+    existing.effSum += eff;
+    existing.sessionCount += 1;
+    if (q > 0) {
+      existing.qSum += q;
+      existing.ratedCount += 1;
+    }
+    buckets.set(id, existing);
+  };
+
+  let totalEff = 0;
+  let totalQuality = 0;
+  let ratedSessions = 0;
+  const timelinePoints: EfficiencyTimelinePoint[] = [];
+
+  for (const rec of history) {
+    const eff = computeSingleNapEfficiency(rec);
+    totalEff += eff;
+    if (rec.q > 0) {
+      totalQuality += rec.q;
+      ratedSessions += 1;
+    }
+
+    const ambKey = rec.amb ?? 'none';
+    addSample(
+      'ambient',
+      ambKey,
+      getAmbientLabel(ambKey, 'es'),
+      getAmbientLabel(ambKey, 'en'),
+      eff,
+      rec.q,
+    );
+
+    const musKey = rec.mus ?? 'none';
+    addSample(
+      'music',
+      musKey,
+      getMusicLabel(musKey, 'es'),
+      getMusicLabel(musKey, 'en'),
+      eff,
+      rec.q,
+    );
+
+    const atmoKey = rec.atmosphere ?? 'none';
+    addSample(
+      'atmosphere',
+      atmoKey,
+      getAtmosphereLabel(atmoKey, 'es'),
+      getAtmosphereLabel(atmoKey, 'en'),
+      eff,
+      rec.q,
+    );
+
+    if (rec.noiseShield) {
+      const shLabel = getShieldText(rec.noiseShield);
+      addSample('noiseShield', rec.noiseShield, shLabel.es, shLabel.en, eff, rec.q);
+    }
+
+    if (rec.mood && rec.mood !== 'none') {
+      addSample(
+        'mood',
+        rec.mood,
+        getNapMoodLabel(rec.mood, 'es'),
+        getNapMoodLabel(rec.mood, 'en'),
+        eff,
+        rec.q,
+      );
+    }
+
+    const durBucket = getDurationBucketInfo(rec.min || 0);
+    addSample('durationBucket', durBucket.key, durBucket.es, durBucket.en, eff, rec.q);
+
+    const timeBucket = getTimeWindowInfo(rec.s);
+    addSample('timeOfDay', timeBucket.key, timeBucket.es, timeBucket.en, eff, rec.q);
+
+    const d = new Date(rec.s);
+    const shortDate = `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}`;
+    timelinePoints.push({
+      id: rec.s,
+      dateLabelEs: shortDate,
+      dateLabelEn: shortDate,
+      min: rec.min || 0,
+      quality: rec.q || 0,
+      efficiency: eff,
+      amb: rec.amb,
+      mus: rec.mus,
+      atmosphere: rec.atmosphere,
+      noiseShield: rec.noiseShield,
+      mood: rec.mood,
+    });
+  }
+
+  const collectDimension = (dimension: CorrelationDimensionId): EnvironmentCorrelationItem[] =>
+    Array.from(buckets.values())
+      .filter((b) => b.dimension === dimension)
+      .map((b) => ({
+        dimension: b.dimension,
+        key: b.key,
+        labelEs: b.labelEs,
+        labelEn: b.labelEn,
+        sessionCount: b.sessionCount,
+        ratedCount: b.ratedCount,
+        avgQuality: b.ratedCount > 0 ? Number((b.qSum / b.ratedCount).toFixed(1)) : null,
+        efficiencyScore: Math.round(b.effSum / b.sessionCount),
+      }))
+      .sort((a, b) => b.efficiencyScore - a.efficiencyScore || b.sessionCount - a.sessionCount);
+
+  const ambientCorrelations = collectDimension('ambient');
+  const musicCorrelations = collectDimension('music');
+  const atmosphereCorrelations = collectDimension('atmosphere');
+  const shieldCorrelations = collectDimension('noiseShield');
+  const moodCorrelations = collectDimension('mood');
+  const durationCorrelations = collectDimension('durationBucket');
+  const timeOfDayCorrelations = collectDimension('timeOfDay');
+
+  const bestAmbient = ambientCorrelations[0] ?? null;
+  const bestMusic = musicCorrelations[0] ?? null;
+  const bestAtmosphere = atmosphereCorrelations[0] ?? null;
+  const bestShield = shieldCorrelations[0] ?? null;
+  const bestMood = moodCorrelations[0] ?? null;
+  const bestDurationBucket = durationCorrelations[0] ?? null;
+  const bestTimeWindow = timeOfDayCorrelations[0] ?? null;
+
+  const insightsEs: string[] = [];
+  const insightsEn: string[] = [];
+
+  if (bestAmbient) {
+    const qText = bestAmbient.avgQuality !== null ? ` (${bestAmbient.avgQuality}★)` : '';
+    insightsEs.push(
+      `Sonido con mayor eficiencia: ${bestAmbient.labelEs} con ${bestAmbient.efficiencyScore}%${qText}.`,
+    );
+    insightsEn.push(
+      `Highest-efficiency ambient sound: ${bestAmbient.labelEn} at ${bestAmbient.efficiencyScore}%${qText}.`,
+    );
+  }
+  if (bestAtmosphere && bestAtmosphere.key !== 'none') {
+    insightsEs.push(
+      `La atmósfera superpuesta ${bestAtmosphere.labelEs} correlaciona con ${bestAtmosphere.efficiencyScore}% de eficiencia.`,
+    );
+    insightsEn.push(
+      `${bestAtmosphere.labelEn} atmosphere overlay correlates with ${bestAtmosphere.efficiencyScore}% efficiency.`,
+    );
+  }
+  if (bestShield) {
+    insightsEs.push(
+      `${bestShield.labelEs} registró mejor rendimiento ambiental (${bestShield.efficiencyScore}%).`,
+    );
+    insightsEn.push(
+      `${bestShield.labelEn} delivered the highest environmental stability (${bestShield.efficiencyScore}%).`,
+    );
+  }
+  if (bestDurationBucket) {
+    insightsEs.push(
+      `Bloque óptimo de duración: ${bestDurationBucket.labelEs} (${bestDurationBucket.efficiencyScore}%).`,
+    );
+    insightsEn.push(
+      `Optimal nap length band: ${bestDurationBucket.labelEn} (${bestDurationBucket.efficiencyScore}%).`,
+    );
+  }
+
+  const optimalPreset: Partial<NapSettings> | null =
+    history.length > 0
+      ? {
+          ...(bestAmbient ? { amb: bestAmbient.key as AmbientSoundId } : {}),
+          ...(bestMusic ? { mus: bestMusic.key as SleepMusicId } : {}),
+          ...(bestAtmosphere ? { atmosphere: bestAtmosphere.key as BackgroundAtmosphereId } : {}),
+          ...(bestShield ? { noiseShield: bestShield.key as NoiseShieldLevel } : {}),
+        }
+      : null;
+
+  return {
+    totalSessions: history.length,
+    ratedSessions,
+    overallEfficiency: Math.round(totalEff / history.length),
+    avgQualityStars:
+      ratedSessions > 0 ? Number((totalQuality / ratedSessions).toFixed(1)) : null,
+    bestAmbient,
+    bestMusic,
+    bestAtmosphere,
+    bestShield,
+    bestMood,
+    bestDurationBucket,
+    bestTimeWindow,
+    ambientCorrelations,
+    musicCorrelations,
+    atmosphereCorrelations,
+    shieldCorrelations,
+    moodCorrelations,
+    durationCorrelations,
+    timeOfDayCorrelations,
+    timelinePoints: timelinePoints.slice(-14),
+    insightsEs,
+    insightsEn,
+    optimalPreset,
+  };
+}
+
+export type PostNapFindingSource = 'smart_nap' | 'noise_event' | 'device_log';
+
+export interface PostNapAnomalyItem {
+  id: string;
+  source: PostNapFindingSource;
+  severity: 'low' | 'medium' | 'high';
+  title: string;
+  detail: string;
+  sleepImpactText: string;
+  efficiencyImpactPts: number;
+  remediation: string;
+}
+
+export interface PostNapEfficiencyBreakdown {
+  baselineEfficiency: number;
+  realizedEfficiency: number;
+  netImpactDelta: number;
+  noiseImpactDelta: number;
+  connectivityImpactDelta: number;
+  roomVulnerabilityDelta: number;
+  shieldProtectionCredit: number;
+}
+
+export interface PostNapImpactAnalysis {
+  breakdown: PostNapEfficiencyBreakdown;
+  impactLevel: 'minimal' | 'moderate' | 'significant';
+  smartNapSynced: boolean;
+  smartNapVulnerabilityScore: number | null;
+  recommendedShield: NoiseShieldLevel | null;
+  shieldMatchedRecommendation: boolean | null;
+  noiseIntrusionCount: number;
+  unstableDeviceCount: number;
+  dropoutOrAlertEventCount: number;
+  efficiencySummary: string;
+  findings: PostNapAnomalyItem[];
+}
+
+function getShieldRank(level: NoiseShieldLevel): number {
+  if (level === 'heavy') return 2;
+  if (level === 'balanced') return 1;
+  return 0;
+}
+
+export function analyzePostNapSession(params: {
+  snapshot: ExtendedNapSessionSnapshot;
+  smartAnalysis: SmartNapAnalysis | null;
+  lang: AppLanguage;
+}): PostNapImpactAnalysis {
+  const { snapshot, smartAnalysis, lang } = params;
+  const en = lang === 'en';
+  const findings: PostNapAnomalyItem[] = [];
+
+  const plannedMin = Math.max(1, snapshot.plannedMin || snapshot.record.min || 20);
+  const completionRatio = Math.min(1, Math.max(0.2, (snapshot.record.min || 0) / plannedMin));
+  const baselineEfficiency =
+    snapshot.record.q > 0
+      ? Math.min(100, Math.max(40, computeSingleNapEfficiency(snapshot.record)))
+      : Math.min(
+          96,
+          Math.max(
+            58,
+            Math.round(
+              62 +
+                completionRatio * 24 +
+                (snapshot.record.amb && snapshot.record.amb !== 'none' ? 5 : 0) +
+                (snapshot.record.atmosphere && snapshot.record.atmosphere !== 'none' ? 3 : 0),
+            ),
+          ),
+        );
+
+  let roomVulnerabilityDelta = 0;
+  let noiseImpactDelta = 0;
+  let connectivityImpactDelta = 0;
+  let shieldProtectionCredit = 0;
+
+  const actualShieldRank = getShieldRank(snapshot.noiseShield);
+  const recommendedShield = smartAnalysis?.recommendedProfile.noiseShield ?? null;
+  const recommendedRank = recommendedShield ? getShieldRank(recommendedShield) : null;
+  const shieldMatchedRecommendation =
+    recommendedRank !== null ? actualShieldRank >= recommendedRank : null;
+
+  // 1. Parse SmartNapCard room vulnerabilities & profile alignment
+  if (smartAnalysis) {
+    if (recommendedRank !== null && actualShieldRank < recommendedRank) {
+      const gap = recommendedRank - actualShieldRank;
+      const riskPenalty = -Math.min(16, gap * 6 + Math.round(smartAnalysis.vulnerabilityScore / 28));
+      roomVulnerabilityDelta += riskPenalty;
+      findings.push({
+        id: 'smart-shield-mismatch',
+        source: 'smart_nap',
+        severity: actualShieldRank === 0 && recommendedRank === 2 ? 'high' : 'medium',
+        title: en
+          ? `Shield under-matched SmartNap recommendation (${snapshot.noiseShield} vs ${recommendedShield})`
+          : `Escudo inferior al recomendado por SmartNap (${snapshot.noiseShield} vs ${recommendedShield})`,
+        detail: en
+          ? `Room vulnerability scored ${smartAnalysis.vulnerabilityScore}/100; SmartNap advised "${recommendedShield}" masking.`
+          : `La sala marcó vulnerabilidad ${smartAnalysis.vulnerabilityScore}/100; SmartNap recomendó escudo «${recommendedShield}».`,
+        sleepImpactText: en
+          ? 'Lower acoustic floor allowed street or household transients to intrude into light sleep stages.'
+          : 'El menor enmascaramiento dejó pasar transitorios externos hacia las fases N1/N2 del sueño.',
+        efficiencyImpactPts: riskPenalty,
+        remediation:
+          smartAnalysis.recommendedProfile.maskingStrategy ||
+          (en
+            ? `Switch Noise Shield to "${recommendedShield}" before starting your next session in this room.`
+            : `Activa el Escudo «${recommendedShield}» antes de la próxima siesta en esta sala.`),
+      });
+    } else if (actualShieldRank >= 1 && smartAnalysis.vulnerabilityScore >= 40) {
+      shieldProtectionCredit += actualShieldRank === 2 ? 4 : 2;
+    }
+
+    const highOrMediumVulns = smartAnalysis.roomVulnerabilities.filter(
+      (v) => v.riskLevel === 'high' || v.riskLevel === 'medium',
+    );
+    for (const [idx, vuln] of highOrMediumVulns.slice(0, 2).entries()) {
+      const unmitigated =
+        vuln.riskLevel === 'high' ? actualShieldRank < 2 : actualShieldRank === 0;
+      const pts = unmitigated ? (vuln.riskLevel === 'high' ? -6 : -3) : 0;
+      roomVulnerabilityDelta += pts;
+      findings.push({
+        id: `smart-vuln-${idx}`,
+        source: 'smart_nap',
+        severity: unmitigated ? vuln.riskLevel : 'low',
+        title: en
+          ? `SmartNap Room Risk · ${vuln.area}`
+          : `Riesgo SmartNap · ${vuln.area}`,
+        detail:
+          vuln.finding ||
+          (en
+            ? 'Detected environmental exposure from SmartNap room evaluation.'
+            : 'Exposición ambiental registrada en el análisis de sala SmartNap.'),
+        sleepImpactText: unmitigated
+          ? en
+            ? 'Increased sensory micro-arousal probability while resting in this zone.'
+            : 'Elevó la probabilidad de microdespertares sensoriales en esta zona.'
+          : en
+            ? 'Active acoustic shield helped contain this room vulnerability.'
+            : 'El escudo acústico activo ayudó a contener esta vulnerabilidad de la sala.',
+        efficiencyImpactPts: pts,
+        remediation:
+          vuln.mitigation ||
+          (en
+            ? 'Seal drafts/openings or pair heavy brown/rain masking before sleep.'
+            : 'Sella aberturas o refuerza el enmascaramiento antes de acostarte.'),
+      });
+    }
+
+    if (smartAnalysis.vulnerabilityScore >= 65 && (!snapshot.record.amb || snapshot.record.amb === 'none')) {
+      roomVulnerabilityDelta -= 4;
+      findings.push({
+        id: 'smart-unmasked-room',
+        source: 'smart_nap',
+        severity: 'high',
+        title: en
+          ? 'High-risk room slept without primary ambient bed'
+          : 'Sala de alto riesgo sin sonido ambiental continuo',
+        detail: en
+          ? `SmartNap rated room vulnerability at ${smartAnalysis.vulnerabilityScore}/100, yet ambient audio was "none".`
+          : `SmartNap puntuó ${smartAnalysis.vulnerabilityScore}/100 de riesgo, pero se usó sin sonido ambiental base.`,
+        sleepImpactText: en
+          ? 'Removed steady acoustic floor needed to mask intermittent background bursts.'
+          : 'Sin colchón sonoro continuo, los ruidos súbitos rompieron la continuidad del descanso.',
+        efficiencyImpactPts: -4,
+        remediation: en
+          ? `Enable "${smartAnalysis.recommendedProfile.ambient}" ambient layer from SmartNap preset.`
+          : `Activa la capa «${smartAnalysis.recommendedProfile.ambient}» recomendada por SmartNap.`,
+      });
+    }
+  }
+
+  // 2. Parse loud external noises & shield surge events
+  const audioPeakEvents = snapshot.events.filter((ev) => ev.kind === 'audio_peak');
+  const shieldSurgeEvents = snapshot.events.filter((ev) => ev.kind === 'shield_surge');
+  const noiseIntrusionCount = Math.max(
+    snapshot.mitigatedSpikes || 0,
+    audioPeakEvents.length + shieldSurgeEvents.length,
+  );
+
+  if (noiseIntrusionCount > 0) {
+    const rawNoisePenalty =
+      snapshot.noiseShield === 'off'
+        ? -Math.min(20, noiseIntrusionCount * 6)
+        : snapshot.noiseShield === 'balanced'
+          ? -Math.min(14, noiseIntrusionCount * 3)
+          : -Math.min(10, noiseIntrusionCount * 2);
+    noiseImpactDelta += rawNoisePenalty;
+
+    if (snapshot.noiseShield !== 'off') {
+      shieldProtectionCredit += Math.min(
+        8,
+        noiseIntrusionCount * (snapshot.noiseShield === 'heavy' ? 3 : 2),
+      );
+    }
+
+    findings.push({
+      id: 'noise-intrusions',
+      source: 'noise_event',
+      severity:
+        snapshot.noiseShield === 'off' || noiseIntrusionCount >= 3 ? 'high' : 'medium',
+      title: en
+        ? `${noiseIntrusionCount} loud external noise intrusion(s) detected`
+        : `${noiseIntrusionCount} intrusión(es) de ruido externo detectadas`,
+      detail:
+        audioPeakEvents.length > 0
+          ? audioPeakEvents[0].note
+          : shieldSurgeEvents.length > 0
+            ? shieldSurgeEvents[0].note
+            : en
+              ? `Noise shield processed ${noiseIntrusionCount} acoustic spike(s) during the session.`
+              : `El escudo procesó ${noiseIntrusionCount} pico(s) de ruido durante la siesta.`,
+      sleepImpactText:
+        snapshot.noiseShield === 'off'
+          ? en
+            ? `Unshielded dB spikes fragmented deep rest (${rawNoisePenalty}% sleep efficiency).`
+            : `Picos sonoros sin escudo fragmentaron el descanso (${rawNoisePenalty}% de eficiencia).`
+          : en
+            ? `Caused brief acoustic stress (${rawNoisePenalty}%), partially cushioned by ${snapshot.noiseShield} masking.`
+            : `Generó tensión acústica breve (${rawNoisePenalty}%), amortiguada en parte por el escudo ${snapshot.noiseShield}.`,
+      efficiencyImpactPts: rawNoisePenalty,
+      remediation:
+        snapshot.noiseShield === 'heavy'
+          ? en
+            ? 'Keep Mic Sentinel enabled and verify window sealing against recurring spikes.'
+            : 'Mantén el Centinela Mic activo y revisa el aislamiento de ventanas ante picos repetidos.'
+          : en
+            ? 'Upgrade Noise Shield to "Heavy" in active mode or enable Mic Sentinel auto-cushioning.'
+            : 'Sube el Escudo Anti-Ruido a «Intenso» o activa el Centinela Mic automático.',
+    });
+  }
+
+  // 3. Parse synced device telemetry & session device logs
+  const activeDevices = snapshot.syncedDevices.filter((d) => d.status !== 'standby');
+  let unstableDeviceCount = 0;
+
+  if (snapshot.syncedDevices.length > 0 && activeDevices.length === 0) {
+    connectivityImpactDelta -= 4;
+    findings.push({
+      id: 'monitors-standby-only',
+      source: 'device_log',
+      severity: 'medium',
+      title: en
+        ? 'All paired monitors remained in Standby'
+        : 'Todos los monitores permanecieron en espera',
+      detail: en
+        ? `${snapshot.syncedDevices.length} monitor(s) were saved, but none streamed live telemetry.`
+        : `${snapshot.syncedDevices.length} monitor(es) guardados, pero ninguno envió telemetría activa.`,
+      sleepImpactText: en
+        ? 'Caregiver hypervigilance rises when no automated room/crib alerts are active.'
+        : 'Sin alertas activas aumenta la alerta consciente del cuidador y reduce el descanso profundo.',
+      efficiencyImpactPts: -4,
+      remediation: en
+        ? 'Set your primary room monitor to Synced before starting the timer.'
+        : 'Marca tu monitor principal como Sincronizado antes de iniciar el temporizador.',
+    });
+  }
+
+  for (const dev of activeDevices) {
+    const brandLabel = MONITOR_BRAND_CATALOG.find((b) => b.brand === dev.brand)?.label ?? dev.brand;
+    const unstableLink =
+      dev.signalDbm <= -74 || dev.latencyMs >= 450 || dev.status === 'attention';
+
+    if (unstableLink) {
+      unstableDeviceCount += 1;
+      const connPenalty = dev.status === 'attention' ? -6 : -4;
+      connectivityImpactDelta += connPenalty;
+      findings.push({
+        id: `dev-link-${dev.id}`,
+        source: 'device_log',
+        severity: dev.status === 'attention' ? 'high' : 'medium',
+        title: en
+          ? `Unstable monitor connectivity · ${dev.name}`
+          : `Conectividad inestable · ${dev.name}`,
+        detail: en
+          ? `${brandLabel} (${dev.protocol}) reported ${dev.signalDbm} dBm and ${dev.latencyMs} ms latency.`
+          : `${brandLabel} (${dev.protocol}) reportó ${dev.signalDbm} dBm y latencia de ${dev.latencyMs} ms.`,
+        sleepImpactText: en
+          ? 'Link jitter and delayed care alerts disrupt caregiver rest continuity.'
+          : 'Los microcortes de enlace y alertas tardías rompen la tranquilidad del descanso.',
+        efficiencyImpactPts: connPenalty,
+        remediation: en
+          ? 'Move Wi-Fi/Thread node closer to the room or pair a local FHSS backup monitor.'
+          : 'Acerca el repetidor Wi-Fi/Thread o respalda con un monitor local FHSS.',
+      });
+    }
+
+    if (!dev.encryptedStream) {
+      connectivityImpactDelta -= 3;
+      findings.push({
+        id: `dev-sec-${dev.id}`,
+        source: 'device_log',
+        severity: 'high',
+        title: en
+          ? `Unencrypted monitor stream · ${dev.name}`
+          : `Transmisión sin cifrado · ${dev.name}`,
+        detail: en
+          ? `${brandLabel} streamed via unencrypted ${dev.protocol} during the nap.`
+          : `${brandLabel} transmitió por ${dev.protocol} sin cifrado durante la siesta.`,
+        sleepImpactText: en
+          ? 'Exposed room audio/video weakens home care privacy confidence.'
+          : 'La falta de cifrado expone audio o video en red local y compromete la seguridad del cuidado.',
+        efficiencyImpactPts: -3,
+        remediation: en
+          ? 'Enable TLS/SRTP or isolate the camera inside an authenticated local VLAN.'
+          : 'Habilita TLS/SRTP o aísla la cámara en una VLAN autenticada.',
+      });
+    }
+
+    if (dev.batteryPercent !== null && dev.batteryPercent <= 20) {
+      connectivityImpactDelta -= 3;
+      findings.push({
+        id: `dev-bat-${dev.id}`,
+        source: 'device_log',
+        severity: 'high',
+        title: en
+          ? `Low monitor battery (${dev.batteryPercent}%) · ${dev.name}`
+          : `Batería crítica (${dev.batteryPercent}%) · ${dev.name}`,
+        detail: en
+          ? `${brandLabel} finished with critical battery, risking mid-nap shutoff.`
+          : `${brandLabel} cerró con batería crítica, con riesgo de apagado a mitad del descanso.`,
+        sleepImpactText: en
+          ? 'Potential blind spot can interrupt nap early for manual battery checks.'
+          : 'El riesgo de apagado obliga a revisar manualmente la habitación interrumpiendo la siesta.',
+        efficiencyImpactPts: -3,
+        remediation: en
+          ? 'Plug into AC power or recharge above 60% prior to sleep.'
+          : 'Conecta el monitor a corriente o recárgalo sobre 60% antes de dormir.',
+      });
+    }
+  }
+
+  const deviceLogEvents = snapshot.events.filter(
+    (ev) =>
+      ev.kind === 'device_dropout' ||
+      ev.kind === 'battery_drop' ||
+      ev.kind === 'motion_alert',
+  );
+  for (const ev of deviceLogEvents.slice(0, 4)) {
+    const pts = ev.kind === 'device_dropout' ? -5 : ev.severity === 'critical' ? -5 : -3;
+    connectivityImpactDelta += pts;
+    findings.push({
+      id: `ev-${ev.id}`,
+      source: 'device_log',
+      severity: ev.severity === 'critical' ? 'high' : 'medium',
+      title:
+        ev.deviceName
+          ? `${ev.deviceName} · ${ev.kind.replace('_', ' ')}`
+          : ev.kind === 'device_dropout'
+            ? en
+              ? 'Monitor stream dropout logged'
+              : 'Corte de señal registrado en monitor'
+            : ev.kind === 'battery_drop'
+              ? en
+                ? 'Monitor battery drop alert'
+                : 'Alerta de caída de batería'
+              : en
+                ? 'Room motion alert logged'
+                : 'Alerta de movimiento registrada',
+      detail: ev.note,
+      sleepImpactText:
+        ev.kind === 'motion_alert'
+          ? en
+            ? 'Caregiver check or restless room movement lowered deep sleep stability.'
+            : 'El movimiento detectado redujo la continuidad del descanso profundo.'
+          : en
+            ? 'Telemetry interruption broke continuous sleep monitoring coverage.'
+            : 'La interrupción de telemetría rompió la cobertura continua del sueño.',
+      efficiencyImpactPts: pts,
+      remediation: en
+        ? 'Inspect device heartbeat logs and keep backup audio alerts enabled.'
+        : 'Revisa los registros de latencia del dispositivo y mantén un respaldo sonoro activo.',
+    });
+  }
+
+  // Keep deltas realistic and bounded
+  roomVulnerabilityDelta = Math.max(-24, roomVulnerabilityDelta);
+  noiseImpactDelta = Math.max(-22, noiseImpactDelta);
+  connectivityImpactDelta = Math.max(-22, connectivityImpactDelta);
+  shieldProtectionCredit = Math.min(12, shieldProtectionCredit);
+
+  const rawRealized =
+    baselineEfficiency +
+    roomVulnerabilityDelta +
+    noiseImpactDelta +
+    connectivityImpactDelta +
+    shieldProtectionCredit;
+  const realizedEfficiency = Math.min(100, Math.max(15, Math.round(rawRealized)));
+  const netImpactDelta = realizedEfficiency - baselineEfficiency;
+
+  const severityOrder: Record<'high' | 'medium' | 'low', number> = {
+    high: 0,
+    medium: 1,
+    low: 2,
+  };
+  findings.sort(
+    (a, b) =>
+      severityOrder[a.severity] - severityOrder[b.severity] ||
+      a.efficiencyImpactPts - b.efficiencyImpactPts,
+  );
+
+  const highCount = findings.filter((f) => f.severity === 'high').length;
+  const impactLevel: PostNapImpactAnalysis['impactLevel'] =
+    netImpactDelta <= -12 || highCount >= 2
+      ? 'significant'
+      : netImpactDelta <= -4 || findings.some((f) => f.efficiencyImpactPts < 0)
+        ? 'moderate'
+        : 'minimal';
+
+  let efficiencySummary = '';
+  if (netImpactDelta < 0) {
+    const drivers: string[] = [];
+    if (noiseImpactDelta < 0) {
+      drivers.push(
+        en
+          ? `external noise spikes (${noiseImpactDelta}%)`
+          : `picos de ruido externo (${noiseImpactDelta}%)`,
+      );
+    }
+    if (roomVulnerabilityDelta < 0) {
+      drivers.push(
+        en
+          ? `SmartNap room exposure (${roomVulnerabilityDelta}%)`
+          : `vulnerabilidades SmartNap (${roomVulnerabilityDelta}%)`,
+      );
+    }
+    if (connectivityImpactDelta < 0) {
+      drivers.push(
+        en
+          ? `monitor link/device anomalies (${connectivityImpactDelta}%)`
+          : `anomalías de conectividad/monitores (${connectivityImpactDelta}%)`,
+      );
+    }
+    efficiencySummary = en
+      ? `Realized sleep efficiency settled at ${realizedEfficiency}% (${netImpactDelta}% vs ${baselineEfficiency}% baseline), driven by ${drivers.join(', ')}${shieldProtectionCredit > 0 ? `, with +${shieldProtectionCredit}% cushioned by the active noise shield` : ''}.`
+      : `La eficiencia real del descanso quedó en ${realizedEfficiency}% (${netImpactDelta}% frente al ${baselineEfficiency}% base), afectada por ${drivers.join(', ')}${shieldProtectionCredit > 0 ? `, con +${shieldProtectionCredit}% recuperado gracias al escudo acústico` : ''}.`;
+  } else {
+    efficiencySummary = smartAnalysis || snapshot.syncedDevices.length > 0
+      ? en
+        ? `Realized sleep efficiency held steady at ${realizedEfficiency}% with active acoustic shielding and stable environmental telemetry.`
+        : `La eficiencia real se mantuvo estable en ${realizedEfficiency}% con escudo acústico eficaz y telemetría ambiental controlada.`
+      : en
+        ? `Realized sleep efficiency reached ${realizedEfficiency}% with no noise intrusions or device anomalies logged.`
+        : `La eficiencia real alcanzó ${realizedEfficiency}% sin intrusiones de ruido ni anomalías registradas.`;
+  }
+
+  return {
+    breakdown: {
+      baselineEfficiency,
+      realizedEfficiency,
+      netImpactDelta,
+      noiseImpactDelta,
+      connectivityImpactDelta,
+      roomVulnerabilityDelta,
+      shieldProtectionCredit,
+    },
+    impactLevel,
+    smartNapSynced: Boolean(smartAnalysis),
+    smartNapVulnerabilityScore: smartAnalysis?.vulnerabilityScore ?? null,
+    recommendedShield,
+    shieldMatchedRecommendation,
+    noiseIntrusionCount,
+    unstableDeviceCount,
+    dropoutOrAlertEventCount: deviceLogEvents.length,
+    efficiencySummary,
+    findings,
+  };
+}
+
+export type AgeGroupId =
+  | 'newborn_0_3m'
+  | 'infant_4_11m'
+  | 'toddler_1_2y'
+  | 'preschool_3_5y'
+  | 'school_6_13y'
+  | 'teen_14_17y'
+  | 'adult_18_64y'
+  | 'senior_65_plus';
+
+export type CaregiverRoleId = 'adult_self' | 'parent_caregiver' | 'older_sibling';
+
+export interface AgeSleepBandSpec {
+  id: AgeGroupId;
+  esLabel: string;
+  enLabel: string;
+  totalDailyHoursMin: number;
+  totalDailyHoursMax: number;
+  recommendedNapMin: number;
+  napsPerDayEs: string;
+  napsPerDayEn: string;
+  noteEs: string;
+  noteEn: string;
+}
+
+export const AGE_SLEEP_GUIDE: ReadonlyArray<AgeSleepBandSpec> = [
+  {
+    id: 'newborn_0_3m',
+    esLabel: 'Recién nacido (0–3 meses)',
+    enLabel: 'Newborn (0–3 months)',
+    totalDailyHoursMin: 14,
+    totalDailyHoursMax: 17,
+    recommendedNapMin: 45,
+    napsPerDayEs: '4–5 siestas cortas al día',
+    napsPerDayEn: '4–5 short naps/day',
+    noteEs: 'Bloques cortos de 30–60 min; prioridad absoluta a escucha clara del cuidador.',
+    noteEn: 'Short 30–60 min sleep blocks; prioritize clear caregiver hearing cues.',
+  },
+  {
+    id: 'infant_4_11m',
+    esLabel: 'Bebé (4–11 meses)',
+    enLabel: 'Infant (4–11 months)',
+    totalDailyHoursMin: 12,
+    totalDailyHoursMax: 16,
+    recommendedNapMin: 45,
+    napsPerDayEs: '2–3 siestas al día',
+    napsPerDayEn: '2–3 naps/day',
+    noteEs: 'Ruido rosa/marrón suave sin picos agudos ayuda a sostener siestas de 45–60 min.',
+    noteEn: 'Gentle pink/brown noise without sharp highs supports 45–60 min naps.',
+  },
+  {
+    id: 'toddler_1_2y',
+    esLabel: 'Primera infancia (1–2 años)',
+    enLabel: 'Toddler (1–2 years)',
+    totalDailyHoursMin: 11,
+    totalDailyHoursMax: 14,
+    recommendedNapMin: 60,
+    napsPerDayEs: '1–2 siestas al día',
+    napsPerDayEn: '1–2 naps/day',
+    noteEs: 'Siesta principal tras almuerzo (60–90 min) con volumen bajo y respiración calmada.',
+    noteEn: 'Midday anchor nap (60–90 min) with low ambient masking and gentle wake.',
+  },
+  {
+    id: 'preschool_3_5y',
+    esLabel: 'Preescolar (3–5 años)',
+    enLabel: 'Preschool (3–5 years)',
+    totalDailyHoursMin: 10,
+    totalDailyHoursMax: 13,
+    recommendedNapMin: 45,
+    napsPerDayEs: '0–1 siesta o calma tranquila',
+    napsPerDayEn: '0–1 nap or quiet rest',
+    noteEs: 'Pausa tranquila de 30–45 min con nana suave o bosque sin forzar sueño profundo.',
+    noteEn: 'Calm 30–45 min quiet rest with soft lullaby or forest ambience.',
+  },
+  {
+    id: 'school_6_13y',
+    esLabel: 'Escolar (6–13 años)',
+    enLabel: 'School age (6–13 years)',
+    totalDailyHoursMin: 9,
+    totalDailyHoursMax: 12,
+    recommendedNapMin: 25,
+    napsPerDayEs: 'Descanso breve opcional (20–30 min)',
+    napsPerDayEn: 'Optional brief rest (20–30 min)',
+    noteEs: 'En jóvenes o hermanos mayores conviene power-nap corto para no retrasar la noche.',
+    noteEn: 'Short 20–25 min rest avoids delaying nighttime sleep.',
+  },
+  {
+    id: 'teen_14_17y',
+    esLabel: 'Adolescente (14–17 años)',
+    enLabel: 'Teen (14–17 years)',
+    totalDailyHoursMin: 8,
+    totalDailyHoursMax: 10,
+    recommendedNapMin: 20,
+    napsPerDayEs: 'Power nap de 20 min antes de las 16h',
+    napsPerDayEn: '20 min power nap before 4 PM',
+    noteEs: 'Útil como descanso corto de recarga tras estudio o cuidado familiar.',
+    noteEn: 'Effective quick recharge after classes or helping care for younger siblings.',
+  },
+  {
+    id: 'adult_18_64y',
+    esLabel: 'Adulto / Padre / Madre (18–64 años)',
+    enLabel: 'Adult / Parent (18–64 years)',
+    totalDailyHoursMin: 7,
+    totalDailyHoursMax: 9,
+    recommendedNapMin: 20,
+    napsPerDayEs: '20 min (NASA) o 90 min (ciclo completo)',
+    napsPerDayEn: '20 min (NASA) or 90 min (full cycle)',
+    noteEs: '20 min evita inercia del sueño; 90 min completa un ciclo REM cuando hay déficit.',
+    noteEn: '20 min prevents sleep inertia; 90 min restores a full cycle when fatigued.',
+  },
+  {
+    id: 'senior_65_plus',
+    esLabel: 'Adulto mayor (65+ años)',
+    enLabel: 'Older adult (65+ years)',
+    totalDailyHoursMin: 7,
+    totalDailyHoursMax: 8,
+    recommendedNapMin: 25,
+    napsPerDayEs: '20–30 min a primera hora de la tarde',
+    napsPerDayEn: '20–30 min early afternoon',
+    noteEs: 'Siesta temprana y luminosa para preservar la continuidad del sueño nocturno.',
+    noteEn: 'Early afternoon short nap keeps nighttime sleep consolidated.',
+  },
+];
+
+export interface AgeSleepRecommendation {
+  band: AgeSleepBandSpec;
+  role: CaregiverRoleId;
+  recommendedNapMin: number;
+  suggestedMood: NapMoodId;
+  suggestedVolumeCeiling: number;
+  guidanceEs: string;
+  guidanceEn: string;
+}
+
+export function calculateAgeSleepRecommendation(params: {
+  ageGroup: AgeGroupId;
+  role: CaregiverRoleId;
+}): AgeSleepRecommendation {
+  const band = AGE_SLEEP_GUIDE.find((b) => b.id === params.ageGroup) ?? AGE_SLEEP_GUIDE[6];
+  const isWatchingBaby = params.role === 'parent_caregiver' || params.role === 'older_sibling';
+
+  if (params.role === 'older_sibling') {
+    const capMin = Math.min(30, band.recommendedNapMin);
+    return {
+      band,
+      role: params.role,
+      recommendedNapMin: capMin,
+      suggestedMood: 'calm_care',
+      suggestedVolumeCeiling: 40,
+      guidanceEs: `Como hermano/a mayor o cuidador joven: prioriza ${capMin} min en «Cuidado en Calma» (volumen ≤ 40%) para descansar sin dejar de escuchar si el bebé llama.`,
+      guidanceEn: `As an older sibling on baby watch: stick to ${capMin} min in "Calm Care" (volume <= 40%) so you refresh safely while keeping baby cues audible.`,
+    };
+  }
+
+  if (params.role === 'parent_caregiver') {
+    const capMin = band.id === 'adult_18_64y' ? 25 : Math.min(45, band.recommendedNapMin);
+    return {
+      band,
+      role: params.role,
+      recommendedNapMin: capMin,
+      suggestedMood: isWatchingBaby ? 'recharge' : 'calm_care',
+      suggestedVolumeCeiling: 45,
+      guidanceEs: `Para madre o padre descansando con bebé: ${band.totalDailyHoursMin}–${band.totalDailyHoursMax} h/día recomendadas; usa pausas de ${capMin} min en «Recarga» con volumen ≤ 45% y monitor sincronizado.`,
+      guidanceEn: `For parents resting near a baby: ${band.totalDailyHoursMin}–${band.totalDailyHoursMax} h/day recommended; pair ${capMin} min "Recharge" sessions with volume <= 45% and an active monitor.`,
+    };
+  }
+
+  return {
+    band,
+    role: params.role,
+    recommendedNapMin: band.recommendedNapMin,
+    suggestedMood: band.recommendedNapMin >= 60 ? 'deep_reset' : 'quick_power',
+    suggestedVolumeCeiling: 60,
+    guidanceEs: `${band.esLabel}: ${band.totalDailyHoursMin}–${band.totalDailyHoursMax} h diarias en total · ${band.napsPerDayEs}. ${band.noteEs}`,
+    guidanceEn: `${band.enLabel}: ${band.totalDailyHoursMin}–${band.totalDailyHoursMax} h total daily sleep · ${band.napsPerDayEn}. ${band.noteEn}`,
+  };
+}
+
+export interface CaregiverConceptCard {
+  id: 'webaudio' | 'lfo' | 'breathing_478' | 'local_tags';
+  titleEs: string;
+  titleEn: string;
+  simpleEs: string;
+  simpleEn: string;
+  exampleEs: string;
+  exampleEn: string;
+}
+
+export const CAREGIVER_CONCEPT_CARDS: ReadonlyArray<CaregiverConceptCard> = [
+  {
+    id: 'webaudio',
+    titleEs: 'Motor Web Audio (Audio local en vivo)',
+    titleEn: 'Web Audio Engine (Live local sound)',
+    simpleEs:
+      'Crea lluvia, viento u olas en tiempo real dentro de tu dispositivo, sin bajar canciones pesadas ni enviar audio a internet.',
+    simpleEn:
+      'Synthesizes rain, wind, or ocean waves live inside your device with zero downloads or cloud audio streaming.',
+    exampleEs: 'Ejemplo: Si sube un ruido en la calle, el motor suaviza los agudos punzudos al instante.',
+    exampleEn: 'Example: When street noise rises, the engine softens sharp highs immediately.',
+  },
+  {
+    id: 'lfo',
+    titleEs: 'LFO (Oleaje lento automático)',
+    titleEn: 'LFO (Slow automatic wave swell)',
+    simpleEs:
+      'Es simplemente un ritmo muy lento (cada 10 a 25 segundos) que hace subir y bajar el volumen como olas suaves para que no suene plano ni robótico.',
+    simpleEn:
+      'Just a very slow breathing rhythm (every 10–25 seconds) that gently swells volume up and down like calm waves so audio never feels flat.',
+    exampleEs: 'Ejemplo: Un «zumbido» constante cansa; con LFO suave parece brisa real entrando por la ventana.',
+    exampleEn: 'Example: A static hum gets tiring; gentle LFO motion feels like natural breeze.',
+  },
+  {
+    id: 'breathing_478',
+    titleEs: 'Guía Respiratoria 4-7-8',
+    titleEn: '4-7-8 Breathing Guide',
+    simpleEs:
+      'Inhala calma 4 seg · sostén suave 7 seg · exhala lento 8 seg. Baja pulsaciones para madre, padre o hermano mayor en 3–4 ciclos.',
+    simpleEn:
+      'Inhale 4s · hold gently 7s · exhale slowly 8s. Lowers heart rate for parents or adults within 3–4 cycles.',
+    exampleEs: 'Ejemplo real: Antes de dormir al bebé o tras acostarlo, haz 3 rondas con ojos cerrados.',
+    exampleEn: 'Real example: After settling the baby, follow 3 calm rounds with lights dim.',
+  },
+  {
+    id: 'local_tags',
+    titleEs: 'Etiquetas Nap Mood & #Hashtags privados',
+    titleEn: 'Nap Mood & Private #Hashtags',
+    simpleEs:
+      'Son notas mínimas (máximo 20 caracteres, validadas aquí mismo) para recordar qué funcionó. Nunca salen de tu navegador ni se ven por otros usuarios.',
+    simpleEn:
+      'Tiny local labels (max 20 chars, validated right on your device) to track what helped you rest. Never sent to servers or shared publicly.',
+    exampleEs: 'Ejemplo real: Hermano mayor cuidando al bebé → elige «Cuidado en Calma» + #siestabebe.',
+    exampleEn: 'Real example: Older sibling on watch → pick "Calm Care" + #babynap.',
+  },
+];
+
+export type PediatricSettlingState =
+  | 'calm_ready'
+  | 'fussy_rocking'
+  | 'post_feeding'
+  | 'long_wind_down';
+
+export interface PediatricBandSpec {
+  id:
+    | 'newborn_0_3m'
+    | 'infant_4_5m'
+    | 'infant_6_8m'
+    | 'infant_9_11m'
+    | 'toddler_12_17m'
+    | 'toddler_18_23m'
+    | 'toddler_24_35m'
+    | 'preschool_36_59m'
+    | 'child_60_plus';
+  minMonths: number;
+  maxMonths: number;
+  stageEs: string;
+  stageEn: string;
+  totalDailyHoursMin: number;
+  totalDailyHoursMax: number;
+  napsPerDayEs: string;
+  napsPerDayEn: string;
+  optimalNapMin: number;
+  napRangeMin: number;
+  napRangeMax: number;
+  wakeWindowEs: string;
+  wakeWindowEn: string;
+  safeVolumeMax: number;
+  recommendedFadeSec: 15 | 30;
+  recommendedAmbient: Exclude<AmbientSoundId, 'none' | 'custom_amb'>;
+  recommendedAtmosphere: BackgroundAtmosphereId;
+  recommendedAtmosphereVol: number;
+  recommendedShield: NoiseShieldLevel;
+  guidelineNoteEs: string;
+  guidelineNoteEn: string;
+}
+
+export const PEDIATRIC_SLEEP_BANDS: ReadonlyArray<PediatricBandSpec> = [
+  {
+    id: 'newborn_0_3m',
+    minMonths: 0,
+    maxMonths: 3,
+    stageEs: 'Recién nacido (0–3 meses)',
+    stageEn: 'Newborn (0–3 months)',
+    totalDailyHoursMin: 14,
+    totalDailyHoursMax: 17,
+    napsPerDayEs: '4–5 siestas al día',
+    napsPerDayEn: '4–5 naps / day',
+    optimalNapMin: 45,
+    napRangeMin: 30,
+    napRangeMax: 60,
+    wakeWindowEs: '45–90 min despierto',
+    wakeWindowEn: '45–90 min awake',
+    safeVolumeMax: 40,
+    recommendedFadeSec: 30,
+    recommendedAmbient: 'pink',
+    recommendedAtmosphere: 'ocean',
+    recommendedAtmosphereVol: 32,
+    recommendedShield: 'balanced',
+    guidelineNoteEs:
+      'Bloques breves de 30–60 min según demanda. Mantén el volumen suave (≤ 40%) y fade-out lento de 30 s para proteger su oído.',
+    guidelineNoteEn:
+      'Short 30–60 min on-demand blocks. Keep volume soft (<= 40%) with a 30s fade-out to protect delicate newborn hearing.',
+  },
+  {
+    id: 'infant_4_5m',
+    minMonths: 4,
+    maxMonths: 5,
+    stageEs: 'Bebé temprano (4–5 meses)',
+    stageEn: 'Young Infant (4–5 months)',
+    totalDailyHoursMin: 12,
+    totalDailyHoursMax: 16,
+    napsPerDayEs: '3–4 siestas al día',
+    napsPerDayEn: '3–4 naps / day',
+    optimalNapMin: 60,
+    napRangeMin: 45,
+    napRangeMax: 90,
+    wakeWindowEs: '1.5–2.5 h despierto',
+    wakeWindowEn: '1.5–2.5 hr awake',
+    safeVolumeMax: 40,
+    recommendedFadeSec: 30,
+    recommendedAmbient: 'pink',
+    recommendedAtmosphere: 'rain',
+    recommendedAtmosphereVol: 34,
+    recommendedShield: 'balanced',
+    guidelineNoteEs:
+      'Empieza a consolidar ciclos de ~45–60 min. El ruido rosa + lluvia filtra golpes del hogar sin saturar agudos.',
+    guidelineNoteEn:
+      'Cycles start consolidating around 45–60 min. Gentle pink noise + rain masks household spikes softly.',
+  },
+  {
+    id: 'infant_6_8m',
+    minMonths: 6,
+    maxMonths: 8,
+    stageEs: 'Bebé (6–8 meses)',
+    stageEn: 'Infant (6–8 months)',
+    totalDailyHoursMin: 12,
+    totalDailyHoursMax: 15,
+    napsPerDayEs: '2–3 siestas al día',
+    napsPerDayEn: '2–3 naps / day',
+    optimalNapMin: 60,
+    napRangeMin: 45,
+    napRangeMax: 90,
+    wakeWindowEs: '2–3 h despierto',
+    wakeWindowEn: '2–3 hr awake',
+    safeVolumeMax: 42,
+    recommendedFadeSec: 30,
+    recommendedAmbient: 'rain',
+    recommendedAtmosphere: 'forest',
+    recommendedAtmosphereVol: 35,
+    recommendedShield: 'balanced',
+    guidelineNoteEs:
+      'Suele pasar a 2–3 siestas más estables (mañana y tarde). Un buffer de +5 a +10 min cubre arrullo o toma previa.',
+    guidelineNoteEn:
+      'Typically settles into 2–3 predictable naps. A +5 to +10 min latency buffer covers rocking or post-feeding wind-down.',
+  },
+  {
+    id: 'infant_9_11m',
+    minMonths: 9,
+    maxMonths: 11,
+    stageEs: 'Bebé mayor (9–11 meses)',
+    stageEn: 'Older Infant (9–11 months)',
+    totalDailyHoursMin: 12,
+    totalDailyHoursMax: 15,
+    napsPerDayEs: '2 siestas al día',
+    napsPerDayEn: '2 naps / day',
+    optimalNapMin: 75,
+    napRangeMin: 60,
+    napRangeMax: 90,
+    wakeWindowEs: '3–4 h despierto',
+    wakeWindowEn: '3–4 hr awake',
+    safeVolumeMax: 42,
+    recommendedFadeSec: 30,
+    recommendedAmbient: 'brown',
+    recommendedAtmosphere: 'rain',
+    recommendedAtmosphereVol: 35,
+    recommendedShield: 'balanced',
+    guidelineNoteEs:
+      'Rutina estable de 2 siestas (media mañana y tarde). El ruido marrón grave enmascara voces y tráfico sin picos.',
+    guidelineNoteEn:
+      'Steady 2-nap rhythm (mid-morning & afternoon). Warm brown noise cushions voices and street spikes gently.',
+  },
+  {
+    id: 'toddler_12_17m',
+    minMonths: 12,
+    maxMonths: 17,
+    stageEs: 'Transición 1–2 siestas (12–17 meses)',
+    stageEn: 'Toddler Transition (12–17 months)',
+    totalDailyHoursMin: 11,
+    totalDailyHoursMax: 14,
+    napsPerDayEs: '1–2 siestas al día',
+    napsPerDayEn: '1–2 naps / day',
+    optimalNapMin: 75,
+    napRangeMin: 60,
+    napRangeMax: 90,
+    wakeWindowEs: '3.5–5 h despierto',
+    wakeWindowEn: '3.5–5 hr awake',
+    safeVolumeMax: 45,
+    recommendedFadeSec: 30,
+    recommendedAmbient: 'rain',
+    recommendedAtmosphere: 'forest',
+    recommendedAtmosphereVol: 36,
+    recommendedShield: 'balanced',
+    guidelineNoteEs:
+      'Etapa de paso gradual a 1 siesta tras el almuerzo. Mantén un cierre suave de 30 s para despertar sin sobresaltos.',
+    guidelineNoteEn:
+      'Gradual transition toward a single midday nap. Use a 30s ending fade-out so waking stays calm.',
+  },
+  {
+    id: 'toddler_18_23m',
+    minMonths: 18,
+    maxMonths: 23,
+    stageEs: 'Niño/a pequeño/a (18–23 meses)',
+    stageEn: 'Toddler (18–23 months)',
+    totalDailyHoursMin: 11,
+    totalDailyHoursMax: 14,
+    napsPerDayEs: '1 siesta al mediodía',
+    napsPerDayEn: '1 midday nap / day',
+    optimalNapMin: 90,
+    napRangeMin: 60,
+    napRangeMax: 120,
+    wakeWindowEs: '4.5–5.5 h despierto',
+    wakeWindowEn: '4.5–5.5 hr awake',
+    safeVolumeMax: 45,
+    recommendedFadeSec: 30,
+    recommendedAmbient: 'brown',
+    recommendedAtmosphere: 'forest',
+    recommendedAtmosphereVol: 36,
+    recommendedShield: 'balanced',
+    guidelineNoteEs:
+      'Siesta única principal después del almuerzo (75–90 min). Finalizar antes de las 15:30 h cuida el sueño nocturno.',
+    guidelineNoteEn:
+      'Single anchor midday nap (75–90 min). Wrapping up by mid-afternoon protects nighttime sleep pressure.',
+  },
+  {
+    id: 'toddler_24_35m',
+    minMonths: 24,
+    maxMonths: 35,
+    stageEs: '2 años (24–35 meses)',
+    stageEn: '2-Year Toddler (24–35 months)',
+    totalDailyHoursMin: 11,
+    totalDailyHoursMax: 14,
+    napsPerDayEs: '1 siesta temprana',
+    napsPerDayEn: '1 early afternoon nap',
+    optimalNapMin: 60,
+    napRangeMin: 45,
+    napRangeMax: 90,
+    wakeWindowEs: '5–6 h despierto',
+    wakeWindowEn: '5–6 hr awake',
+    safeVolumeMax: 48,
+    recommendedFadeSec: 15,
+    recommendedAmbient: 'pink',
+    recommendedAtmosphere: 'forest',
+    recommendedAtmosphereVol: 36,
+    recommendedShield: 'balanced',
+    guidelineNoteEs:
+      'Una siesta de 60 min (hasta 90 min si hubo mucha actividad) con transición gradual de 15–30 s al despertar.',
+    guidelineNoteEn:
+      'One 60 min nap (up to 90 min on active days) with a smooth 15–30s fade-out before waking.',
+  },
+  {
+    id: 'preschool_36_59m',
+    minMonths: 36,
+    maxMonths: 59,
+    stageEs: 'Preescolar (3–4 años)',
+    stageEn: 'Preschooler (3–4 years)',
+    totalDailyHoursMin: 10,
+    totalDailyHoursMax: 13,
+    napsPerDayEs: '0–1 siesta o calma',
+    napsPerDayEn: '0–1 nap or quiet time',
+    optimalNapMin: 45,
+    napRangeMin: 30,
+    napRangeMax: 60,
+    wakeWindowEs: '6+ h despierto',
+    wakeWindowEn: '6+ hr awake',
+    safeVolumeMax: 50,
+    recommendedFadeSec: 15,
+    recommendedAmbient: 'rain',
+    recommendedAtmosphere: 'forest',
+    recommendedAtmosphereVol: 35,
+    recommendedShield: 'balanced',
+    guidelineNoteEs:
+      'Muchos niños dejan la siesta entre los 3 y 4 años; 30–45 min de reposo tranquilo restauran energía sin retrasar la noche.',
+    guidelineNoteEn:
+      'Many children drop naps between ages 3 and 4; 30–45 min of calm rest restores energy without delaying bedtime.',
+  },
+  {
+    id: 'child_60_plus',
+    minMonths: 60,
+    maxMonths: 72,
+    stageEs: 'Escolar temprano (5+ años)',
+    stageEn: 'Early School Age (5+ years)',
+    totalDailyHoursMin: 9,
+    totalDailyHoursMax: 12,
+    napsPerDayEs: 'Reposo breve opcional',
+    napsPerDayEn: 'Optional brief rest',
+    optimalNapMin: 20,
+    napRangeMin: 15,
+    napRangeMax: 30,
+    wakeWindowEs: 'Jornada diurna completa',
+    wakeWindowEn: 'Full daytime wakefulness',
+    safeVolumeMax: 52,
+    recommendedFadeSec: 15,
+    recommendedAmbient: 'pink',
+    recommendedAtmosphere: 'forest',
+    recommendedAtmosphereVol: 32,
+    recommendedShield: 'balanced',
+    guidelineNoteEs:
+      'A partir de los 5 años solo se sugiere pausa breve de 20 min en días muy exigentes para no alterar el descanso nocturno.',
+    guidelineNoteEn:
+      'At 5+ years, keep daytime rests brief (20 min) only when needed so overnight sleep stays solid.',
+  },
+];
+
+export interface PediatricNapPlan {
+  ageMonths: number;
+  settling: PediatricSettlingState;
+  band: PediatricBandSpec;
+  suggestedLatencyMin: number;
+  suggestedSettings: Partial<NapSettings>;
+  maskingSafetyEs: string;
+  maskingSafetyEn: string;
+}
+
+export function clampChildAgeMonths(months: number): number {
+  if (!Number.isFinite(months)) return 6;
+  return Math.min(72, Math.max(0, Math.round(months)));
+}
+
+export function calculatePediatricNapPlan(
+  rawMonths: number,
+  settling: PediatricSettlingState = 'calm_ready',
+): PediatricNapPlan {
+  const ageMonths = clampChildAgeMonths(rawMonths);
+  const band =
+    PEDIATRIC_SLEEP_BANDS.find(
+      (item) => ageMonths >= item.minMonths && ageMonths <= item.maxMonths,
+    ) ?? PEDIATRIC_SLEEP_BANDS[PEDIATRIC_SLEEP_BANDS.length - 1];
+
+  const latencyMap: Record<PediatricSettlingState, number> = {
+    calm_ready: 0,
+    fussy_rocking: 5,
+    post_feeding: 10,
+    long_wind_down: 20,
+  };
+  const suggestedLatencyMin = latencyMap[settling];
+
+  const suggestedSettings: Partial<NapSettings> = {
+    dur: band.optimalNapMin,
+    latencyMin: suggestedLatencyMin,
+    amb: band.recommendedAmbient,
+    mus: ageMonths < 36 ? 'lull' : 'none',
+    atmosphere: band.recommendedAtmosphere,
+    atmosphereVol: band.recommendedAtmosphereVol,
+    vol: band.safeVolumeMax,
+    fadeSec: band.recommendedFadeSec,
+    noiseShield: band.recommendedShield,
+    breathingGuide: false,
+    mood: 'calm_care',
+  };
+
+  const maskingSafetyEs = `Enmascaramiento suave (${band.safeVolumeMax}% máx.) + mezcla de atmósfera (${band.recommendedAtmosphereVol}%) y fade-out de ${band.recommendedFadeSec} s para evitar cortes bruscos o bucles en el oído.`;
+  const maskingSafetyEn = `Gentle acoustic masking (${band.safeVolumeMax}% max) + atmosphere blend (${band.recommendedAtmosphereVol}%) and a ${band.recommendedFadeSec}s fade-out to avoid harsh stops or loops.`;
+
+  return {
+    ageMonths,
+    settling,
+    band,
+    suggestedLatencyMin,
+    suggestedSettings,
+    maskingSafetyEs,
+    maskingSafetyEn,
+  };
+}
+
+export type FamilyBondLensId = 'mother_cradle' | 'father_watch' | 'sibling_family';
+export type KaleidoscopeScopeId = 'first_naps' | 'full_reservoir' | 'shield_cradle';
+
+export interface FamilyBondLensSpec {
+  id: FamilyBondLensId;
+  esLabel: string;
+  enLabel: string;
+  esDesc: string;
+  enDesc: string;
+}
+
+export const FAMILY_BOND_LENSES: ReadonlyArray<FamilyBondLensSpec> = [
+  {
+    id: 'mother_cradle',
+    esLabel: 'Madre · Ojos cerrados',
+    enLabel: 'Mother · Closed-Eye Cradle',
+    esDesc:
+      'Sincronía serena madre-bebé: escucha interior con ojos cerrados mientras el entorno se despliega protegido.',
+    enDesc:
+      'Mother-baby acoustic sync: calm closed-eye listening as the surrounding world unfolds gently.',
+  },
+  {
+    id: 'father_watch',
+    esLabel: 'Padre · Resguardo',
+    enLabel: 'Father · Steady Watch',
+    esDesc:
+      'Contenedor firme contra ruidos externos: prioriza escudo acústico grave y estabilidad de cuna o cama.',
+    enDesc:
+      'Steady perimeter shield: emphasizes warm low-frequency cushioning around the crib or bed.',
+  },
+  {
+    id: 'sibling_family',
+    esLabel: 'Hermanos · Mesa común',
+    enLabel: 'Siblings · Shared Bench',
+    esDesc:
+      'Armonía compartida en familia: equilibra el descanso del bebé con calma suave para padres y hermanos.',
+    enDesc:
+      'Shared family care bench: balances infant crib rest with gentle calm for parents and siblings.',
+  },
+];
+
+export interface NapKaleidoscopeSeed {
+  petalCount: number;
+  innerRingCount: number;
+  pulseBpm: number;
+  shieldThickness: number;
+  warmthRatio: number;
+  lightningShimmer: number;
+  harmonyScore: number;
+  palettePrimary: string;
+  paletteSecondary: string;
+  paletteAccent: string;
+}
+
+export interface NapReservoirSummary {
+  totalMinutes: number;
+  totalHours: number;
+  todayMinutes: number;
+  dailyGoalMin: number;
+  goalProgressPercent: number;
+  reservoirCapacityHours: number;
+  reservoirFillPercent: number;
+  totalSessions: number;
+  analyzedSessionsCount: number;
+  firstNapsCount: number;
+  babyCribNapsCount: number;
+  shieldedSessionsCount: number;
+  shieldCoveragePercent: number;
+  dominantAmbient: AmbientSoundId;
+  dominantMusic: SleepMusicId;
+  dominantAtmosphere: BackgroundAtmosphereId;
+  dominantShield: NoiseShieldLevel;
+  dominantAmbientEs: string;
+  dominantAmbientEn: string;
+  dominantMusicEs: string;
+  dominantMusicEn: string;
+  dominantAtmosphereEs: string;
+  dominantAtmosphereEn: string;
+  dominantShieldEs: string;
+  dominantShieldEn: string;
+  acousticCradleNoteEs: string;
+  acousticCradleNoteEn: string;
+  kaleidoscope: NapKaleidoscopeSeed;
+}
+
+function pickTopKey<T extends string>(counts: Map<T, number>, fallback: T): T {
+  let winner = fallback;
+  let best = -1;
+  for (const [k, v] of counts.entries()) {
+    if (v > best) {
+      best = v;
+      winner = k;
+    }
+  }
+  return winner;
+}
+
+export function analyzeNapTimeReservoir(params: {
+  history: NapRecord[];
+  dailyGoalMin?: number;
+  bondLens?: FamilyBondLensId;
+  scope?: KaleidoscopeScopeId;
+  currentSettings?: Partial<NapSettings>;
+  nowMs?: number;
+}): NapReservoirSummary {
+  const {
+    history,
+    dailyGoalMin = DEFAULT_PROFILE.dailyGoalMin,
+    bondLens = 'mother_cradle',
+    scope = 'first_naps',
+    currentSettings,
+    nowMs = Date.now(),
+  } = params;
+
+  const safeGoalMin = Math.max(15, Math.round(dailyGoalMin || DEFAULT_PROFILE.dailyGoalMin));
+  const totalMinutes = history.reduce((sum, rec) => sum + Math.max(0, rec.min || 0), 0);
+  const totalHours = Number((totalMinutes / 60).toFixed(1));
+
+  const startOfDay = new Date(nowMs);
+  startOfDay.setHours(0, 0, 0, 0);
+  const todayCutoff = startOfDay.getTime();
+  const todayMinutes = history.reduce(
+    (sum, rec) => (rec.s >= todayCutoff ? sum + Math.max(0, rec.min || 0) : sum),
+    0,
+  );
+  const goalProgressPercent = Math.min(100, Math.round((todayMinutes / safeGoalMin) * 100));
+
+  const capacityStepHours =
+    totalHours < 4 ? 4 : totalHours < 10 ? 10 : totalHours < 24 ? 24 : Math.ceil(totalHours / 12) * 12;
+  const reservoirFillPercent = Math.min(
+    100,
+    Math.max(history.length > 0 ? 6 : 0, Math.round((totalHours / capacityStepHours) * 100)),
+  );
+
+  // Ordered chronologically (oldest -> newest) so "first_naps" captures the baby's first recorded naps
+  const chronological = history.slice().sort((a, b) => a.s - b.s);
+  const firstNaps = chronological.slice(0, 5);
+  const shieldedNaps = chronological.filter(
+    (rec) => rec.noiseShield === 'balanced' || rec.noiseShield === 'heavy',
+  );
+
+  const scopedRecords =
+    scope === 'first_naps'
+      ? firstNaps
+      : scope === 'shield_cradle' && shieldedNaps.length > 0
+        ? shieldedNaps
+        : chronological;
+
+  const ambCounts = new Map<AmbientSoundId, number>();
+  const musCounts = new Map<SleepMusicId, number>();
+  const atmoCounts = new Map<BackgroundAtmosphereId, number>();
+  const shieldCounts = new Map<NoiseShieldLevel, number>();
+
+  let ratedSum = 0;
+  let ratedCount = 0;
+  let babyCribNapsCount = 0;
+  let shieldedSessionsCount = 0;
+
+  for (const rec of history) {
+    if (
+      rec.mood === 'calm_care' ||
+      rec.mus === 'lull' ||
+      (rec.moodTag && /bebe|baby|cuna|crib/i.test(rec.moodTag)) ||
+      (rec.min > 0 && rec.min <= 50)
+    ) {
+      babyCribNapsCount += 1;
+    }
+    if (rec.noiseShield === 'balanced' || rec.noiseShield === 'heavy') {
+      shieldedSessionsCount += 1;
+    }
+  }
+
+  for (const rec of scopedRecords) {
+    const amb = rec.amb ?? 'none';
+    const mus = rec.mus ?? 'none';
+    const atmo = rec.atmosphere ?? 'none';
+    const sh = rec.noiseShield ?? 'balanced';
+    ambCounts.set(amb, (ambCounts.get(amb) ?? 0) + 1);
+    musCounts.set(mus, (musCounts.get(mus) ?? 0) + 1);
+    atmoCounts.set(atmo, (atmoCounts.get(atmo) ?? 0) + 1);
+    shieldCounts.set(sh, (shieldCounts.get(sh) ?? 0) + 1);
+    if (rec.q > 0) {
+      ratedSum += rec.q;
+      ratedCount += 1;
+    }
+  }
+
+  const fallbackAmb: AmbientSoundId = currentSettings?.amb ?? 'pink';
+  const fallbackMus: SleepMusicId = currentSettings?.mus ?? 'lull';
+  const fallbackAtmo: BackgroundAtmosphereId = currentSettings?.atmosphere ?? 'rain';
+  const fallbackShield: NoiseShieldLevel = currentSettings?.noiseShield ?? 'balanced';
+
+  const dominantAmbient =
+    scopedRecords.length > 0 ? pickTopKey(ambCounts, fallbackAmb) : fallbackAmb;
+  const dominantMusic =
+    scopedRecords.length > 0 ? pickTopKey(musCounts, fallbackMus) : fallbackMus;
+  const dominantAtmosphere =
+    scopedRecords.length > 0 ? pickTopKey(atmoCounts, fallbackAtmo) : fallbackAtmo;
+  const dominantShield =
+    scopedRecords.length > 0 ? pickTopKey(shieldCounts, fallbackShield) : fallbackShield;
+
+  const shieldCoveragePercent =
+    history.length > 0
+      ? Math.round((shieldedSessionsCount / history.length) * 100)
+      : fallbackShield === 'off'
+        ? 0
+        : 100;
+
+  const dominantShieldText = getShieldText(dominantShield);
+  const dominantAmbientEs = getAmbientLabel(dominantAmbient, 'es');
+  const dominantAmbientEn = getAmbientLabel(dominantAmbient, 'en');
+  const dominantMusicEs = getMusicLabel(dominantMusic, 'es');
+  const dominantMusicEn = getMusicLabel(dominantMusic, 'en');
+  const dominantAtmosphereEs = getAtmosphereLabel(dominantAtmosphere, 'es');
+  const dominantAtmosphereEn = getAtmosphereLabel(dominantAtmosphere, 'en');
+
+  // Derive Kaleidoscope geometry from the recorded naps + active family bond lens
+  const ambPetalOffset: Record<AmbientSoundId, number> = {
+    none: 6,
+    rain: 8,
+    storm: 10,
+    ocean: 10,
+    pink: 8,
+    brown: 6,
+    white: 12,
+    binaural: 12,
+    alpha10: 10,
+    delta174: 10,
+    custom_amb: 10,
+  };
+  const musPetalBoost = dominantMusic === 'lull' ? 2 : 0;
+  const bondPetalAdjust = bondLens === 'sibling_family' ? 2 : bondLens === 'mother_cradle' ? 0 : -2;
+  const petalCount = Math.min(
+    16,
+    Math.max(6, ambPetalOffset[dominantAmbient] + musPetalBoost + bondPetalAdjust),
+  );
+
+  const innerRingCount = Math.min(5, Math.max(2, 2 + Math.floor(scopedRecords.length / 2)));
+  const pulseBpm = bondLens === 'mother_cradle' ? 5.5 : bondLens === 'father_watch' ? 6.5 : 7.5;
+  const shieldThickness =
+    dominantShield === 'heavy' ? 0.95 : dominantShield === 'balanced' ? 0.65 : 0.35;
+
+  const avgStars = ratedCount > 0 ? ratedSum / ratedCount : 4.2;
+  const warmthRatio = Number(
+    Math.min(1, Math.max(0.32, avgStars / 5 * 0.85 + (dominantMusic === 'lull' ? 0.12 : 0))).toFixed(2),
+  );
+  const lightningShimmer = Number(
+    Math.min(
+      0.92,
+      Math.max(
+        0.18,
+        (dominantAtmosphere !== 'none' ? 0.45 : 0.2) +
+          (dominantMusic !== 'none' ? 0.22 : 0.08) +
+          Math.min(0.25, history.length * 0.04),
+      ),
+    ).toFixed(2),
+  );
+  const harmonyScore = Math.min(
+    99,
+    Math.max(
+      52,
+      Math.round(
+        56 +
+          warmthRatio * 24 +
+          (shieldCoveragePercent / 100) * 14 +
+          Math.min(6, history.length),
+      ),
+    ),
+  );
+
+  const palette =
+    bondLens === 'mother_cradle'
+      ? {
+          palettePrimary: '#c9a45c',
+          paletteSecondary: '#5c6b4e',
+          paletteAccent: '#8e84a3',
+        }
+      : bondLens === 'father_watch'
+        ? {
+            palettePrimary: '#5c6b4e',
+            paletteSecondary: '#c9a45c',
+            paletteAccent: '#688296',
+          }
+        : {
+            palettePrimary: '#7d8e6b',
+            paletteSecondary: '#d1a85e',
+            paletteAccent: '#9c7e6e',
+          };
+
+  const acousticCradleNoteEs =
+    dominantShield === 'off'
+      ? 'Activa el escudo equilibrado para que el contenedor suavice picos externos en un manto acústico amable.'
+      : `Contenedor protegido (${dominantShieldText.es}): amortigua sobresaltos usando ${dominantAmbientEs} + ${dominantMusicEs}${dominantAtmosphere !== 'none' ? ` y atmósfera ${dominantAtmosphereEs}` : ''}.`;
+
+  const acousticCradleNoteEn =
+    dominantShield === 'off'
+      ? 'Enable Balanced Shield so your reservoir cushions external noise spikes into a gentle acoustic bed.'
+      : `Shielded reservoir (${dominantShieldText.en}): softens sudden room noises through ${dominantAmbientEn} + ${dominantMusicEn}${dominantAtmosphere !== 'none' ? ` & ${dominantAtmosphereEn}` : ''}.`;
+
+  return {
+    totalMinutes,
+    totalHours,
+    todayMinutes,
+    dailyGoalMin: safeGoalMin,
+    goalProgressPercent,
+    reservoirCapacityHours: capacityStepHours,
+    reservoirFillPercent,
+    totalSessions: history.length,
+    analyzedSessionsCount: scopedRecords.length,
+    firstNapsCount: firstNaps.length,
+    babyCribNapsCount,
+    shieldedSessionsCount,
+    shieldCoveragePercent,
+    dominantAmbient,
+    dominantMusic,
+    dominantAtmosphere,
+    dominantShield,
+    dominantAmbientEs,
+    dominantAmbientEn,
+    dominantMusicEs,
+    dominantMusicEn,
+    dominantAtmosphereEs,
+    dominantAtmosphereEn,
+    dominantShieldEs: dominantShieldText.es,
+    dominantShieldEn: dominantShieldText.en,
+    acousticCradleNoteEs,
+    acousticCradleNoteEn,
+    kaleidoscope: {
+      petalCount,
+      innerRingCount,
+      pulseBpm,
+      shieldThickness,
+      warmthRatio,
+      lightningShimmer,
+      harmonyScore,
+      ...palette,
+    },
+  };
+}
+
+export type NapSessionWindowFilter = 5 | 10 | 20 | 'all';
+
+export type NapDayCharacteristicFilter =
+  | 'all'
+  | 'weekdays'
+  | 'weekends'
+  | 'mon'
+  | 'tue'
+  | 'wed'
+  | 'thu'
+  | 'fri'
+  | 'sat'
+  | 'sun';
+
+export type NapDayOfWeekKey = Exclude<NapDayCharacteristicFilter, 'all' | 'weekdays' | 'weekends'>;
+
+export type NapBehaviorFilter =
+  | 'all'
+  | `mood:${NapMoodId}`
+  | `amb:${AmbientSoundId}`
+  | `shield:${NoiseShieldLevel}`
+  | 'quality:high'
+  | 'quality:needs_tune';
+
+export interface NapDurationTrendFilter {
+  sessionWindow?: NapSessionWindowFilter;
+  dayFilter?: NapDayCharacteristicFilter;
+  behaviorFilter?: NapBehaviorFilter;
+}
+
+export interface NapDurationTrendPoint {
+  id: string;
+  sessionIndex: number;
+  timestampMs: number;
+  shortLabelEs: string;
+  shortLabelEn: string;
+  fullDateLabelEs: string;
+  fullDateLabelEn: string;
+  dayKey: NapDayOfWeekKey;
+  dayLabelEs: string;
+  dayLabelEn: string;
+  isWeekend: boolean;
+  durationMin: number;
+  rollingAvgMin: number;
+  quality: number;
+  ambient: AmbientSoundId;
+  ambientLabelEs: string;
+  ambientLabelEn: string;
+  mood: NapMoodId;
+  moodLabelEs: string;
+  moodLabelEn: string;
+  noiseShield: NoiseShieldLevel;
+  shieldLabelEs: string;
+  shieldLabelEn: string;
+  location: string;
+}
+
+export interface NapBehaviorFilterOption {
+  value: NapBehaviorFilter;
+  labelEs: string;
+  labelEn: string;
+  group: 'all' | 'mood' | 'ambient' | 'shield' | 'quality';
+  count: number;
+}
+
+export interface NapDayFilterOption {
+  value: NapDayCharacteristicFilter;
+  labelEs: string;
+  labelEn: string;
+  count: number;
+}
+
+export interface NapDurationTrendSummary {
+  points: NapDurationTrendPoint[];
+  totalHistoryCount: number;
+  matchingFilteredCount: number;
+  avgDurationMin: number;
+  latestDurationMin: number | null;
+  shortestDurationMin: number | null;
+  longestDurationMin: number | null;
+  trendDeltaMin: number;
+  weekdayCount: number;
+  weekendCount: number;
+  weekdayAvgMin: number | null;
+  weekendAvgMin: number | null;
+  dayCharacteristicTitleEs: string;
+  dayCharacteristicTitleEn: string;
+  mentorNoteEs: string;
+  mentorNoteEn: string;
+  behaviorOptions: NapBehaviorFilterOption[];
+  dayOptions: NapDayFilterOption[];
+}
+
+const DAY_META: ReadonlyArray<{
+  dow: number;
+  key: NapDayOfWeekKey;
+  shortEs: string;
+  shortEn: string;
+  fullEs: string;
+  fullEn: string;
+}> = [
+  { dow: 0, key: 'sun', shortEs: 'Dom', shortEn: 'Sun', fullEs: 'Domingos', fullEn: 'Sundays' },
+  { dow: 1, key: 'mon', shortEs: 'Lun', shortEn: 'Mon', fullEs: 'Lunes', fullEn: 'Mondays' },
+  { dow: 2, key: 'tue', shortEs: 'Mar', shortEn: 'Tue', fullEs: 'Martes', fullEn: 'Tuesdays' },
+  { dow: 3, key: 'wed', shortEs: 'Mié', shortEn: 'Wed', fullEs: 'Miércoles', fullEn: 'Wednesdays' },
+  { dow: 4, key: 'thu', shortEs: 'Jue', shortEn: 'Thu', fullEs: 'Jueves', fullEn: 'Thursdays' },
+  { dow: 5, key: 'fri', shortEs: 'Vie', shortEn: 'Fri', fullEs: 'Viernes', fullEn: 'Fridays' },
+  { dow: 6, key: 'sat', shortEs: 'Sáb', shortEn: 'Sat', fullEs: 'Sábados', fullEn: 'Saturdays' },
+];
+
+function getDayMeta(timestampMs: number) {
+  const dow = new Date(timestampMs).getDay();
+  return DAY_META.find((d) => d.dow === dow) ?? DAY_META[0];
+}
+
+function matchesDayCharacteristicFilter(
+  timestampMs: number,
+  dayFilter: NapDayCharacteristicFilter,
+): boolean {
+  if (dayFilter === 'all') return true;
+  const meta = getDayMeta(timestampMs);
+  const isWeekend = meta.key === 'sat' || meta.key === 'sun';
+  if (dayFilter === 'weekdays') return !isWeekend;
+  if (dayFilter === 'weekends') return isWeekend;
+  return meta.key === dayFilter;
+}
+
+function matchesBehaviorFilter(record: NapRecord, behaviorFilter: NapBehaviorFilter): boolean {
+  if (behaviorFilter === 'all') return true;
+  if (behaviorFilter === 'quality:high') return record.q >= 4;
+  if (behaviorFilter === 'quality:needs_tune') return record.q > 0 && record.q <= 2;
+  if (behaviorFilter.startsWith('mood:')) {
+    const target = behaviorFilter.slice(5) as NapMoodId;
+    return (record.mood ?? 'none') === target;
+  }
+  if (behaviorFilter.startsWith('amb:')) {
+    const target = behaviorFilter.slice(4) as AmbientSoundId;
+    return (record.amb ?? 'none') === target;
+  }
+  if (behaviorFilter.startsWith('shield:')) {
+    const target = behaviorFilter.slice(7) as NoiseShieldLevel;
+    return (record.noiseShield ?? 'balanced') === target;
+  }
+  return true;
+}
+
+export function buildNapDurationTrend(
+  history: NapRecord[],
+  filter: NapDurationTrendFilter = {},
+): NapDurationTrendSummary {
+  const sessionWindow: NapSessionWindowFilter = filter.sessionWindow ?? 10;
+  const dayFilter: NapDayCharacteristicFilter = filter.dayFilter ?? 'all';
+  const behaviorFilter: NapBehaviorFilter = filter.behaviorFilter ?? 'all';
+
+  const chronological = [...history]
+    .filter((rec) => Number.isFinite(rec.s) && rec.s > 0 && Number.isFinite(rec.min) && rec.min > 0)
+    .sort((a, b) => a.s - b.s);
+
+  const dayCounts = new Map<NapDayCharacteristicFilter, number>();
+  const bumpDay = (key: NapDayCharacteristicFilter) => {
+    dayCounts.set(key, (dayCounts.get(key) ?? 0) + 1);
+  };
+
+  for (const rec of chronological) {
+    const meta = getDayMeta(rec.s);
+    const isWeekend = meta.key === 'sat' || meta.key === 'sun';
+    bumpDay('all');
+    bumpDay(isWeekend ? 'weekends' : 'weekdays');
+    bumpDay(meta.key);
+  }
+
+  const dayOptions: NapDayFilterOption[] = [
+    { value: 'all', labelEs: 'Todos los días', labelEn: 'All days', count: dayCounts.get('all') ?? 0 },
+    { value: 'weekdays', labelEs: 'Días laborales (L–V)', labelEn: 'Weekdays (Mon–Fri)', count: dayCounts.get('weekdays') ?? 0 },
+    { value: 'weekends', labelEs: 'Fines de semana (S–D)', labelEn: 'Weekends (Sat–Sun)', count: dayCounts.get('weekends') ?? 0 },
+    { value: 'mon', labelEs: 'Lunes', labelEn: 'Monday', count: dayCounts.get('mon') ?? 0 },
+    { value: 'tue', labelEs: 'Martes', labelEn: 'Tuesday', count: dayCounts.get('tue') ?? 0 },
+    { value: 'wed', labelEs: 'Miércoles', labelEn: 'Wednesday', count: dayCounts.get('wed') ?? 0 },
+    { value: 'thu', labelEs: 'Jueves', labelEn: 'Thursday', count: dayCounts.get('thu') ?? 0 },
+    { value: 'fri', labelEs: 'Viernes', labelEn: 'Friday', count: dayCounts.get('fri') ?? 0 },
+    { value: 'sat', labelEs: 'Sábado', labelEn: 'Saturday', count: dayCounts.get('sat') ?? 0 },
+    { value: 'sun', labelEs: 'Domingo', labelEn: 'Sunday', count: dayCounts.get('sun') ?? 0 },
+  ];
+
+  // Build available behavior options grounded in history + core categories
+  const countMatchingBehavior = (bf: NapBehaviorFilter) =>
+    chronological.filter((r) => matchesBehaviorFilter(r, bf)).length;
+
+  const behaviorOptions: NapBehaviorFilterOption[] = [
+    {
+      value: 'all',
+      labelEs: 'Todos los comportamientos',
+      labelEn: 'All behaviors',
+      group: 'all',
+      count: chronological.length,
+    },
+  ];
+
+  for (const moodOpt of NAP_MOOD_OPTIONS) {
+    if (moodOpt.value === 'none') continue;
+    const val: NapBehaviorFilter = `mood:${moodOpt.value}`;
+    const c = countMatchingBehavior(val);
+    if (c > 0 || behaviorFilter === val) {
+      behaviorOptions.push({
+        value: val,
+        labelEs: `Estado: ${moodOpt.es}`,
+        labelEn: `Mood: ${moodOpt.en}`,
+        group: 'mood',
+        count: c,
+      });
+    }
+  }
+
+  for (const ambOpt of AMBIENT_OPTIONS) {
+    if (ambOpt.value === 'none') continue;
+    const val: NapBehaviorFilter = `amb:${ambOpt.value}`;
+    const c = countMatchingBehavior(val);
+    if (c > 0 || behaviorFilter === val) {
+      behaviorOptions.push({
+        value: val,
+        labelEs: `Sonido: ${ambOpt.es}`,
+        labelEn: `Sound: ${ambOpt.en}`,
+        group: 'ambient',
+        count: c,
+      });
+    }
+  }
+
+  const shieldChoices: Array<{ value: NoiseShieldLevel; es: string; en: string }> = [
+    { value: 'heavy', es: 'Escudo: Intenso', en: 'Shield: Heavy' },
+    { value: 'balanced', es: 'Escudo: Equilibrado', en: 'Shield: Balanced' },
+    { value: 'off', es: 'Escudo: Desactivado', en: 'Shield: Off' },
+  ];
+  for (const sh of shieldChoices) {
+    const val: NapBehaviorFilter = `shield:${sh.value}`;
+    const c = countMatchingBehavior(val);
+    if (c > 0 || behaviorFilter === val) {
+      behaviorOptions.push({
+        value: val,
+        labelEs: sh.es,
+        labelEn: sh.en,
+        group: 'shield',
+        count: c,
+      });
+    }
+  }
+
+  const highQCount = countMatchingBehavior('quality:high');
+  if (highQCount > 0 || behaviorFilter === 'quality:high') {
+    behaviorOptions.push({
+      value: 'quality:high',
+      labelEs: 'Calidad alta (4–5★)',
+      labelEn: 'High quality (4–5★)',
+      group: 'quality',
+      count: highQCount,
+    });
+  }
+  const lowQCount = countMatchingBehavior('quality:needs_tune');
+  if (lowQCount > 0 || behaviorFilter === 'quality:needs_tune') {
+    behaviorOptions.push({
+      value: 'quality:needs_tune',
+      labelEs: 'Sesiones ajustables (1–2★)',
+      labelEn: 'Needs tune (1–2★)',
+      group: 'quality',
+      count: lowQCount,
+    });
+  }
+
+  const filtered = chronological.filter(
+    (rec) =>
+      matchesDayCharacteristicFilter(rec.s, dayFilter) &&
+      matchesBehaviorFilter(rec, behaviorFilter),
+  );
+
+  const sliced =
+    sessionWindow === 'all' ? filtered : filtered.slice(-Math.max(1, sessionWindow));
+
+  // Detect duplicate calendar days so same-day sessions keep distinct X-axis labels
+  const dayKeyOccurrences = new Map<string, number>();
+  for (const rec of sliced) {
+    const d = new Date(rec.s);
+    const calKey = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+    dayKeyOccurrences.set(calKey, (dayKeyOccurrences.get(calKey) ?? 0) + 1);
+  }
+
+  const points: NapDurationTrendPoint[] = sliced.map((rec, idx) => {
+    const d = new Date(rec.s);
+    const meta = getDayMeta(rec.s);
+    const isWeekend = meta.key === 'sat' || meta.key === 'sun';
+    const dayNum = String(d.getDate()).padStart(2, '0');
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    const calKey = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+    const hasSameDaySiblings = (dayKeyOccurrences.get(calKey) ?? 0) > 1;
+
+    const shortLabelEs = hasSameDaySiblings
+      ? `${meta.shortEs} ${dayNum} ${hh}:${mm}`
+      : `${meta.shortEs} ${dayNum}`;
+    const shortLabelEn = hasSameDaySiblings
+      ? `${meta.shortEn} ${dayNum} ${hh}:${mm}`
+      : `${meta.shortEn} ${dayNum}`;
+
+    const fullDateLabelEs = `${meta.shortEs} ${d.toLocaleDateString('es-ES', {
+      day: '2-digit',
+      month: 'short',
+    })} · ${hh}:${mm}`;
+    const fullDateLabelEn = `${meta.shortEn} ${d.toLocaleDateString('en-US', {
+      month: 'short',
+      day: '2-digit',
+    })} · ${hh}:${mm}`;
+
+    const windowSlice = sliced.slice(Math.max(0, idx - 2), idx + 1);
+    const rollingAvgMin = Math.round(
+      windowSlice.reduce((sum, item) => sum + item.min, 0) / windowSlice.length,
+    );
+
+    const amb = rec.amb ?? 'none';
+    const mood = rec.mood ?? 'none';
+    const shield = rec.noiseShield ?? 'balanced';
+    const shieldText = getShieldText(shield);
+
+    return {
+      id: `${rec.s}-${idx}`,
+      sessionIndex: idx + 1,
+      timestampMs: rec.s,
+      shortLabelEs,
+      shortLabelEn,
+      fullDateLabelEs,
+      fullDateLabelEn,
+      dayKey: meta.key,
+      dayLabelEs: meta.shortEs,
+      dayLabelEn: meta.shortEn,
+      isWeekend,
+      durationMin: Math.round(rec.min),
+      rollingAvgMin,
+      quality: rec.q,
+      ambient: amb,
+      ambientLabelEs: getAmbientLabel(amb, 'es'),
+      ambientLabelEn: getAmbientLabel(amb, 'en'),
+      mood,
+      moodLabelEs: getNapMoodLabel(mood, 'es'),
+      moodLabelEn: getNapMoodLabel(mood, 'en'),
+      noiseShield: shield,
+      shieldLabelEs: shieldText.es,
+      shieldLabelEn: shieldText.en,
+      location: rec.loc || '—',
+    };
+  });
+
+  if (points.length === 0) {
+    const emptyTitleEs =
+      chronological.length === 0
+        ? 'Sin historial de sesiones todavía'
+        : 'Sin coincidencias para esta combinación de día y comportamiento';
+    const emptyTitleEn =
+      chronological.length === 0
+        ? 'No recorded sessions yet'
+        : 'No matching naps for this day & behavior selection';
+    const emptyMentorEs =
+      chronological.length === 0
+        ? 'Registra tu primera siesta para comparar la duración entre días laborales, fines de semana y tu comportamiento sonoro.'
+        : 'Prueba ampliar los días seleccionados o cambiar el filtro de comportamiento para ver cómo varía la duración en esos días.';
+    const emptyMentorEn =
+      chronological.length === 0
+        ? 'Complete your first nap to compare duration patterns across weekdays, weekends, and sound behaviors.'
+        : 'Widen the selected days or adjust the behavior filter to inspect how nap durations respond on those days.';
+
+    return {
+      points: [],
+      totalHistoryCount: chronological.length,
+      matchingFilteredCount: 0,
+      avgDurationMin: 0,
+      latestDurationMin: null,
+      shortestDurationMin: null,
+      longestDurationMin: null,
+      trendDeltaMin: 0,
+      weekdayCount: 0,
+      weekendCount: 0,
+      weekdayAvgMin: null,
+      weekendAvgMin: null,
+      dayCharacteristicTitleEs: emptyTitleEs,
+      dayCharacteristicTitleEn: emptyTitleEn,
+      mentorNoteEs: emptyMentorEs,
+      mentorNoteEn: emptyMentorEn,
+      behaviorOptions,
+      dayOptions,
+    };
+  }
+
+  const totalMin = points.reduce((sum, p) => sum + p.durationMin, 0);
+  const avgDurationMin = Math.round(totalMin / points.length);
+  const latestDurationMin = points[points.length - 1].durationMin;
+  const shortestDurationMin = Math.min(...points.map((p) => p.durationMin));
+  const longestDurationMin = Math.max(...points.map((p) => p.durationMin));
+
+  // Compare average of second half vs first half when >= 2 points
+  let trendDeltaMin = 0;
+  if (points.length >= 2) {
+    const mid = Math.floor(points.length / 2);
+    const firstHalf = points.slice(0, mid);
+    const secondHalf = points.slice(mid);
+    const firstAvg = firstHalf.reduce((s, p) => s + p.durationMin, 0) / firstHalf.length;
+    const secondAvg = secondHalf.reduce((s, p) => s + p.durationMin, 0) / secondHalf.length;
+    trendDeltaMin = Math.round(secondAvg - firstAvg);
+  }
+
+  const weekdayPts = points.filter((p) => !p.isWeekend);
+  const weekendPts = points.filter((p) => p.isWeekend);
+  const weekdayAvgMin =
+    weekdayPts.length > 0
+      ? Math.round(weekdayPts.reduce((s, p) => s + p.durationMin, 0) / weekdayPts.length)
+      : null;
+  const weekendAvgMin =
+    weekendPts.length > 0
+      ? Math.round(weekendPts.reduce((s, p) => s + p.durationMin, 0) / weekendPts.length)
+      : null;
+
+  const selectedDayOpt = dayOptions.find((d) => d.value === dayFilter) ?? dayOptions[0];
+  const selectedBehaviorOpt =
+    behaviorOptions.find((b) => b.value === behaviorFilter) ?? behaviorOptions[0];
+
+  const dayCharacteristicTitleEs = `${selectedDayOpt.labelEs} · ${selectedBehaviorOpt.labelEs}`;
+  const dayCharacteristicTitleEn = `${selectedDayOpt.labelEn} · ${selectedBehaviorOpt.labelEn}`;
+
+  let mentorNoteEs = '';
+  let mentorNoteEn = '';
+
+  if (dayFilter === 'weekdays') {
+    mentorNoteEs = `En días laborales promedias ${avgDurationMin} min por siesta (${points.length} sesiones). Estos días suelen pedir pausas más compactas y predecibles para no restar presión de sueño nocturno.`;
+    mentorNoteEn = `On weekdays you average ${avgDurationMin} min per nap (${points.length} sessions). Workday schedules typically reward crisp, consistent rests that protect nighttime sleep drive.`;
+  } else if (dayFilter === 'weekends') {
+    mentorNoteEs = `En fines de semana promedias ${avgDurationMin} min (${points.length} sesiones). Al bajar la prisa diaria, el cuerpo tolera bloques más largos de recuperación profunda.`;
+    mentorNoteEn = `On weekends you average ${avgDurationMin} min (${points.length} sessions). With lower daytime urgency, your rhythm leaves room for fuller restorative recovery cycles.`;
+  } else if (dayFilter !== 'all') {
+    const exactMeta = DAY_META.find((d) => d.key === dayFilter);
+    const dayEs = exactMeta?.fullEs ?? selectedDayOpt.labelEs;
+    const dayEn = exactMeta?.fullEn ?? selectedDayOpt.labelEn;
+    mentorNoteEs = `Los ${dayEs.toLowerCase()} muestran un promedio de ${avgDurationMin} min (rango ${shortestDurationMin}–${longestDurationMin} min). Observar un día fijo revela si tu carga de la jornada exige recarga breve o descanso extendido.`;
+    mentorNoteEn = `${dayEn} average ${avgDurationMin} min (range ${shortestDurationMin}–${longestDurationMin} min). Isolating a single day shows whether that day's routine calls for a brief reset or deeper recovery.`;
+  } else if (weekdayAvgMin !== null && weekendAvgMin !== null) {
+    const diff = weekendAvgMin - weekdayAvgMin;
+    if (Math.abs(diff) >= 6) {
+      mentorNoteEs = `Contraste entre días: en fines de semana descansas ${weekendAvgMin} min frente a ${weekdayAvgMin} min en días laborales (${diff > 0 ? `+${diff}` : diff} min). Ajusta el comportamiento acústico según la exigencia del día.`;
+      mentorNoteEn = `Day-characteristic contrast: weekends average ${weekendAvgMin} min vs ${weekdayAvgMin} min on weekdays (${diff > 0 ? `+${diff}` : diff} min). Tailor your sound behavior to match each day's demand.`;
+    } else {
+      mentorNoteEs = `Ritmo muy estable entre días laborales (${weekdayAvgMin} min) y fines de semana (${weekendAvgMin} min). Mantener una ventana similar consolida tu reloj circadiano.`;
+      mentorNoteEn = `Steady rhythm across weekdays (${weekdayAvgMin} min) and weekends (${weekendAvgMin} min). Holding a consistent duration across day types anchors your circadian timing.`;
+    }
+  } else {
+    const dirEs =
+      trendDeltaMin > 2
+        ? `en ascenso (+${trendDeltaMin} min)`
+        : trendDeltaMin < -2
+          ? `más breves (${trendDeltaMin} min)`
+          : 'estables';
+    const dirEn =
+      trendDeltaMin > 2
+        ? `trending longer (+${trendDeltaMin} min)`
+        : trendDeltaMin < -2
+          ? `trending shorter (${trendDeltaMin} min)`
+          : 'holding steady';
+    mentorNoteEs = `Tus últimas ${points.length} sesiones muestran duraciones ${dirEs}, con promedio de ${avgDurationMin} min bajo este comportamiento.`;
+    mentorNoteEn = `Your recent ${points.length} sessions are ${dirEn}, averaging ${avgDurationMin} min under this behavior profile.`;
+  }
+
+  return {
+    points,
+    totalHistoryCount: chronological.length,
+    matchingFilteredCount: filtered.length,
+    avgDurationMin,
+    latestDurationMin,
+    shortestDurationMin,
+    longestDurationMin,
+    trendDeltaMin,
+    weekdayCount: weekdayPts.length,
+    weekendCount: weekendPts.length,
+    weekdayAvgMin,
+    weekendAvgMin,
+    dayCharacteristicTitleEs,
+    dayCharacteristicTitleEn,
+    mentorNoteEs,
+    mentorNoteEn,
+    behaviorOptions,
+    dayOptions,
+  };
+}
 

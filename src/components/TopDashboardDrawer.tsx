@@ -1,10 +1,12 @@
 import {
   Activity,
+  AudioWaveform,
   Battery,
   BatteryCharging,
   Briefcase,
   ChevronDown,
   ChevronUp,
+  Compass,
   Download,
   Eye,
   FileSpreadsheet,
@@ -26,6 +28,8 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import {
+  DEFAULT_SETTINGS,
+  DEFAULT_SOUND_ENHANCER,
   DSP_ENGINE_SPECS,
   getAmbientLabel,
   type AccessLogEntry,
@@ -40,13 +44,16 @@ import {
   type GlowLevel,
   type GoogleProposalConfig,
   type MonitorDevice,
+  type NapSettings,
   type NapTelemetry,
   type ProfileConfig,
+  type SoundEnhancerConfig,
   type ThemePreference,
 } from '../utils/napLogic';
 import { GoogleProposalPanel } from './GoogleProposalPanel';
 import { MonitorSyncPanel } from './MonitorSyncPanel';
 import { PWAInstallButton } from './PWAInstallButton';
+import { SignalChainDoc } from './SignalChainDoc';
 
 export type DashboardTab =
   | 'profile'
@@ -56,6 +63,7 @@ export type DashboardTab =
   | 'theme'
   | 'battery'
   | 'telemetry'
+  | 'signal_doc'
   | 'access'
   | 'proposal'
   | 'general';
@@ -76,20 +84,27 @@ interface TopDashboardDrawerProps {
   accessLog: AccessLogEntry[];
   proposalConfig: GoogleProposalConfig;
   monitorDevices: MonitorDevice[];
+  settings?: NapSettings;
+  enhancer?: SoundEnhancerConfig;
   sha256Digest: string;
   onUpdateProfile: (partial: Partial<ProfileConfig>) => void;
   onUpdateDevice: (partial: Partial<DeviceConfig>) => void;
   onAddMonitorDevice: (dev: MonitorDevice) => void;
   onUpdateMonitorDevice: (id: string, partial: Partial<MonitorDevice>) => void;
   onRemoveMonitorDevice: (id: string) => void;
+  onReplaceMonitorDevices: (devices: MonitorDevice[]) => void;
   onUpdateBattery: (partial: Partial<BatteryAlertConfig>) => void;
   onUpdateGeneral: (partial: Partial<GeneralConfig>) => void;
   onUpdateProposal: (partial: Partial<GoogleProposalConfig>) => void;
   onDeleteAccessLogEntry: (id: string) => void;
   onClearAccessLog: () => void;
   onShowCover: () => void;
+  introOpen?: boolean;
+  onToggleIntro?: () => void;
   onLogout: () => void;
   onDownloadStandaloneHtml: () => void;
+  onExportFullBackup?: () => number;
+  historyCount?: number;
   onResetAllPreferences: () => void;
 }
 
@@ -114,25 +129,33 @@ export function TopDashboardDrawer({
   accessLog,
   proposalConfig,
   monitorDevices,
+  settings = DEFAULT_SETTINGS,
+  enhancer = DEFAULT_SOUND_ENHANCER,
   sha256Digest,
   onUpdateProfile,
   onUpdateDevice,
   onAddMonitorDevice,
   onUpdateMonitorDevice,
   onRemoveMonitorDevice,
+  onReplaceMonitorDevices,
   onUpdateBattery,
   onUpdateGeneral,
   onUpdateProposal,
   onDeleteAccessLogEntry,
   onClearAccessLog,
   onShowCover,
+  introOpen = false,
+  onToggleIntro,
   onLogout,
   onDownloadStandaloneHtml,
+  onExportFullBackup,
+  historyCount = 0,
   onResetAllPreferences,
 }: TopDashboardDrawerProps) {
   const [activeTab, setActiveTab] = useState<DashboardTab>('profile');
   const [confirmReset, setConfirmReset] = useState(false);
   const [confirmClearLog, setConfirmClearLog] = useState(false);
+  const [exportFeedback, setExportFeedback] = useState<string | null>(null);
 
   const lang = general.language;
   const en = lang === 'en';
@@ -152,6 +175,7 @@ export function TopDashboardDrawer({
     { id: 'theme', label: en ? 'Day & Night' : 'Día y noche', Icon: SunMoon },
     { id: 'battery', label: en ? 'Battery' : 'Batería', Icon: Battery },
     { id: 'telemetry', label: en ? 'Telemetry & DSP' : 'Telemetría y DSP', Icon: Activity },
+    { id: 'signal_doc', label: en ? 'Signal Chain D3' : 'Cadena D3 & PDF', Icon: AudioWaveform },
     { id: 'access', label: en ? 'Access Log' : 'Accesos', Icon: History },
     { id: 'proposal', label: en ? 'Google Proposal' : 'Propuesta Google', Icon: Briefcase },
     { id: 'general', label: en ? 'General' : 'General', Icon: Settings },
@@ -219,11 +243,27 @@ export function TopDashboardDrawer({
             type="button"
             onClick={onShowCover}
             aria-label={en ? 'View landing cover' : 'Ver portada'}
-            className="font-ui inline-flex min-h-[40px] items-center gap-1 rounded-xl border border-[var(--nap-line)] px-2.5 text-xs font-medium text-[var(--nap-ink)] transition hover:border-[var(--nap-acc)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nap-acc2)]"
+            className="font-ui inline-flex min-h-[40px] items-center gap-1 rounded-xl border border-[var(--nap-line)] px-2.5 text-xs font-medium text-[var(--nap-ink)] whitespace-nowrap transition hover:border-[var(--nap-acc)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nap-acc2)]"
           >
             <Image className="h-3.5 w-3.5 text-[#c9a45c]" aria-hidden="true" />
             <span className="hidden sm:inline">{en ? 'Cover' : 'Portada'}</span>
           </button>
+
+          {onToggleIntro && (
+            <button
+              type="button"
+              data-testid="topbar-intro-toggle"
+              aria-expanded={introOpen}
+              onClick={onToggleIntro}
+              aria-label={en ? 'Toggle interactive app guide' : 'Mostrar u ocultar guía interactiva'}
+              className={`font-ui inline-flex min-h-[40px] items-center gap-1 rounded-xl border px-2.5 text-xs font-medium whitespace-nowrap transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--nap-acc2)] ${
+                introOpen ? SEL : UNSEL
+              }`}
+            >
+              <Compass className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">{en ? 'Guide' : 'Guía'}</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -799,7 +839,7 @@ export function TopDashboardDrawer({
                       : 'Motor Acústico Procedural (Web Audio DSP)'}
                   </span>
                   <span className="font-ui text-xs text-[var(--nap-mute)]">
-                    4th Gen PWA · {en ? 'Local storage:' : 'Local:'} gnap (gnaph / gnaps)
+                    {en ? 'Single-file web app' : 'App web de archivo único'} · {en ? 'Local storage:' : 'Local:'} gnap (gnaph / gnaps)
                   </span>
                 </div>
 
@@ -847,6 +887,21 @@ export function TopDashboardDrawer({
                   <span>{en ? 'Download HTML' : 'Descargar HTML'}</span>
                 </button>
               </div>
+            </div>
+          )}
+
+          {/* 7b. SignalChainDoc (D3 Visual Pipeline & Technical PDF Export) */}
+          {activeTab === 'signal_doc' && (
+            <div role="tabpanel" className="mt-4">
+              <SignalChainDoc
+                lang={lang}
+                mode={general.mode}
+                settings={settings}
+                enhancer={enhancer}
+                telemetry={telemetry}
+                ownerName={profile.name || bioSession?.name || 'Jason Dal Bon'}
+                variant="dashboard"
+              />
             </div>
           )}
 
@@ -995,6 +1050,9 @@ export function TopDashboardDrawer({
               telemetry={telemetry}
               sha256Digest={sha256Digest}
               sessionEmail={bioSession?.email ?? ''}
+              mode={general.mode}
+              settings={settings}
+              enhancer={enhancer}
               onUpdateConfig={onUpdateProposal}
               onDownloadStandaloneHtml={onDownloadStandaloneHtml}
             />
@@ -1010,6 +1068,7 @@ export function TopDashboardDrawer({
                 onAddDevice={onAddMonitorDevice}
                 onUpdateDevice={onUpdateMonitorDevice}
                 onRemoveDevice={onRemoveMonitorDevice}
+                onReplaceDevices={onReplaceMonitorDevices}
               />
             </div>
           )}
@@ -1073,6 +1132,53 @@ export function TopDashboardDrawer({
                   {general.autoSaveHistory ? (en ? 'On' : 'Sí') : en ? 'Off' : 'No'}
                 </span>
               </button>
+
+              {onExportFullBackup && (
+                <div
+                  data-testid="settings-export-json-card"
+                  className="sm:col-span-2 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--nap-line)] p-3.5"
+                >
+                  <div className="min-w-0">
+                    <div className="text-sm font-medium text-[var(--nap-ink)]">
+                      {en
+                        ? 'Export history & telemetry (JSON)'
+                        : 'Exportar historial y telemetría (JSON)'}
+                    </div>
+                    <p className="font-ui mt-0.5 text-xs text-[var(--nap-mute)]">
+                      {en
+                        ? `Downloads ${historyCount} nap record(s), telemetry metrics, and current preferences in a single JSON backup.`
+                        : `Descarga ${historyCount} siesta(s), telemetría y ajustes actuales en un respaldo JSON completo.`}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {exportFeedback && (
+                      <span
+                        data-testid="settings-export-json-status"
+                        className="font-ui text-xs font-medium text-emerald-700 dark:text-emerald-400"
+                      >
+                        {exportFeedback}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      data-testid="settings-export-json-btn"
+                      onClick={() => {
+                        const count = onExportFullBackup();
+                        setExportFeedback(
+                          en
+                            ? `Downloaded (${count} naps)`
+                            : `Descargado (${count} siestas)`,
+                        );
+                        window.setTimeout(() => setExportFeedback(null), 3500);
+                      }}
+                      className={`font-ui inline-flex min-h-[38px] items-center gap-1.5 rounded-full border px-4 text-xs font-medium transition ${SEL}`}
+                    >
+                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{en ? 'Export JSON' : 'Exportar JSON'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <div className="flex items-center justify-between gap-2 rounded-2xl border border-[var(--nap-line)] p-3.5">
                 <span className="text-sm text-[var(--nap-ink)]">

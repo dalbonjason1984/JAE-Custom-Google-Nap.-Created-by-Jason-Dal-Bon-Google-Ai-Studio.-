@@ -13,6 +13,7 @@ interface LandingBioAccessProps {
   onToggleLanguage: () => void;
   onConfirmAccess: (payload: { email: string; name: string }) => void;
   onContinueExisting: () => void;
+  onOpenMiniApp?: () => void;
 }
 
 export function LandingBioAccess({
@@ -22,6 +23,7 @@ export function LandingBioAccess({
   onToggleLanguage,
   onConfirmAccess,
   onContinueExisting,
+  onOpenMiniApp,
 }: LandingBioAccessProps) {
   const en = lang === 'en';
   const [name, setName] = useState(existingSession?.name ?? '');
@@ -75,7 +77,9 @@ export function LandingBioAccess({
             </span>
             <div>
               <p className="text-sm font-semibold tracking-tight text-[#efe9dc]">Google Nap</p>
-              <p className="font-ui text-[11px] text-[#a39d8d]">by JAE Custom · 4th Gen PWA</p>
+              <p className="font-ui text-[11px] text-[#a39d8d]">
+                by JAE Custom · {en ? 'Single-file web app' : 'App web de archivo único'}
+              </p>
             </div>
           </div>
 
@@ -134,27 +138,64 @@ export function LandingBioAccess({
               </p>
             </div>
 
-            {/* Compact capability grid */}
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-              <div className="rounded-2xl border border-[#3b3832] bg-[#24221e]/80 p-3">
-                <p className="font-ui text-xs font-semibold text-[#f4d793]">Web Audio DSP</p>
-                <p className="font-ui mt-0.5 text-xs text-[#a39d8d]">
-                  {en ? 'Pink 1/f, Brown, 174Hz & MP3' : 'Rosa 1/f, Marrón, 174Hz y MP3'}
+            {/* Interactive Intro: How the App Works */}
+            <div className="rounded-2xl border border-[#3b3832] bg-[#24221e]/80 p-4 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-ui text-xs font-semibold uppercase tracking-[0.08em] text-[#f4d793]">
+                  {en ? 'How to Interact with Google Nap' : 'Cómo usar Google Nap · Intro rápida'}
                 </p>
+                {onOpenMiniApp && (
+                  <button
+                    type="button"
+                    onClick={onOpenMiniApp}
+                    className="font-ui inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#c9a45c]/50 px-2.5 text-xs font-medium text-[#f4d793] whitespace-nowrap transition hover:bg-[#c9a45c]/15"
+                  >
+                    <span>{en ? 'Try Classic HTML Mini-App' : 'Probar Mini-App HTML Clásica'}</span>
+                    <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                  </button>
+                )}
               </div>
-              <div className="rounded-2xl border border-[#3b3832] bg-[#24221e]/80 p-3">
-                <p className="font-ui text-xs font-semibold text-[#b9c9a8]">
-                  {en ? '4-7-8 Breathing' : 'Respiración 4-7-8'}
-                </p>
-                <p className="font-ui mt-0.5 text-xs text-[#a39d8d]">
-                  {en ? 'NASA presets & wake sync' : 'Presets NASA y hora despertar'}
-                </p>
-              </div>
-              <div className="rounded-2xl border border-[#3b3832] bg-[#24221e]/80 p-3">
-                <p className="font-ui text-xs font-semibold text-[#f4d793]">Propuesta Google</p>
-                <p className="font-ui mt-0.5 text-xs text-[#a39d8d]">
-                  {en ? 'SHA-256, Manifest & NDA kit' : 'SHA-256, Manifiesto y envío'}
-                </p>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div className="rounded-xl border border-[#3b3832] bg-[#181714]/70 p-2.5">
+                  <p className="font-ui text-xs font-semibold text-[#f4d793]">
+                    01. {en ? 'Setup & Presets' : 'Configuración y Presets'}
+                  </p>
+                  <p className="font-ui mt-0.5 text-[11px] leading-relaxed text-[#b9b2a2]">
+                    {en
+                      ? 'Pick Rain, Ocean, Pink/Brown noise or Theta/Alpha/Delta, tune fade-out & shield, and test live audio before starting.'
+                      : 'Elige Lluvia, Océano, Rosa/Marrón o Theta/Alpha/Delta, ajusta fade-out y prueba el sonido antes de dormir.'}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-[#3b3832] bg-[#181714]/70 p-2.5">
+                  <p className="font-ui text-xs font-semibold text-[#b9c9a8]">
+                    02. {en ? 'Studio HUD & Calibration' : 'Estudio HUD y Calibración'}
+                  </p>
+                  <p className="font-ui mt-0.5 text-[11px] leading-relaxed text-[#b9b2a2]">
+                    {en
+                      ? 'Activate 20Hz–20kHz FFT calibration, Delivery Specs, Mother/Father/Adult limits, D3 chain, and Audio Glossary.'
+                      : 'Activa la calibración 20Hz–20kHz, Delivery Specs, límites Mamá/Papá/Adulto, Cadena D3 y Glosario técnico.'}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-[#3b3832] bg-[#181714]/70 p-2.5">
+                  <p className="font-ui text-xs font-semibold text-[#f4d793]">
+                    03. {en ? 'Smart Nap AI & Monitors' : 'Smart Nap IA y Monitores'}
+                  </p>
+                  <p className="font-ui mt-0.5 text-[11px] leading-relaxed text-[#b9b2a2]">
+                    {en
+                      ? 'Track duration trends, first-nap Kaleidoscope reservoir hours, and sync multi-brand baby monitors.'
+                      : 'Visualiza tendencias de duración, Caleidoscopio del Contenedor y monitores multi-marca locales.'}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-[#3b3832] bg-[#181714]/70 p-2.5">
+                  <p className="font-ui text-xs font-semibold text-[#b9c9a8]">
+                    04. {en ? 'Classic HTML Mini-App' : 'Mini-App HTML Clásica'}
+                  </p>
+                  <p className="font-ui mt-0.5 text-[11px] leading-relaxed text-[#b9b2a2]">
+                    {en
+                      ? 'Run the lightweight single-file HTML5 Google Nap edition right inside the app, complete with stars & PDF downloads.'
+                      : 'Ejecuta tu versión HTML5 autocontenida directamente dentro de la app con estrellas y PDFs integrados.'}
+                  </p>
+                </div>
               </div>
             </div>
 

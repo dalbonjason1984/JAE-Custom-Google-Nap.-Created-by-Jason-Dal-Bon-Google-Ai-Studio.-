@@ -1,26 +1,52 @@
 import { Download, FileSpreadsheet, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
+  NAP_MOOD_OPTIONS,
   calculateHistorySummary,
   exportHistoryToCsv,
   formatNapDate,
+  getNapMoodLabel,
   getRecentHistory,
   type AppLanguage,
+  type NapMoodId,
   type NapRecord,
 } from '../utils/napLogic';
+import { HistoryWeeklyAnalyticsChart } from './HistoryWeeklyAnalyticsChart';
 
 interface NapHistoryCardProps {
   history: NapRecord[];
   lang: AppLanguage;
+  resolvedTheme?: 'light' | 'dark';
   onDelete: (id: number) => void;
   onClearAll: () => void;
 }
 
-export function NapHistoryCard({ history, lang, onDelete, onClearAll }: NapHistoryCardProps) {
+export function NapHistoryCard({
+  history,
+  lang,
+  resolvedTheme = 'light',
+  onDelete,
+  onClearAll,
+}: NapHistoryCardProps) {
   const [confirmClear, setConfirmClear] = useState(false);
-  const recent = getRecentHistory(history);
-  const summary = calculateHistorySummary(history);
+  const [moodFilter, setMoodFilter] = useState<'all' | NapMoodId>('all');
   const en = lang === 'en';
+
+  const hasMoodTags = useMemo(
+    () => history.some((item) => Boolean((item.mood && item.mood !== 'none') || item.moodTag)),
+    [history],
+  );
+
+  const filteredHistory = useMemo(
+    () =>
+      moodFilter === 'all'
+        ? history
+        : history.filter((item) => item.mood === moodFilter),
+    [history, moodFilter],
+  );
+
+  const recent = getRecentHistory(filteredHistory);
+  const summary = calculateHistorySummary(filteredHistory);
 
   const triggerDownload = (content: string, mime: string, filename: string) => {
     const blob = new Blob([content], { type: mime });
@@ -118,6 +144,42 @@ export function NapHistoryCard({ history, lang, onDelete, onClearAll }: NapHisto
         )}
       </div>
 
+      {hasMoodTags && (
+        <div
+          className="mt-2.5 flex flex-wrap gap-1.5"
+          role="group"
+          aria-label={en ? 'Filter naps by mood' : 'Filtrar siestas por estado'}
+        >
+          <button
+            type="button"
+            aria-pressed={moodFilter === 'all'}
+            onClick={() => setMoodFilter('all')}
+            className={`font-ui min-h-[30px] rounded-lg border px-2.5 text-[11px] transition ${
+              moodFilter === 'all'
+                ? 'border-[#5c6b4e] bg-[#5c6b4e] text-white dark:border-[#9fb08e] dark:bg-[#9fb08e] dark:text-[#1d1c19]'
+                : 'border-[var(--nap-line)] text-[var(--nap-mute)] hover:border-[var(--nap-acc)]'
+            }`}
+          >
+            {en ? 'All' : 'Todas'}
+          </button>
+          {NAP_MOOD_OPTIONS.map((m) => (
+            <button
+              key={m.value}
+              type="button"
+              aria-pressed={moodFilter === m.value}
+              onClick={() => setMoodFilter(m.value)}
+              className={`font-ui min-h-[30px] rounded-lg border px-2.5 text-[11px] transition ${
+                moodFilter === m.value
+                  ? 'border-[#5c6b4e] bg-[#5c6b4e] text-white dark:border-[#9fb08e] dark:bg-[#9fb08e] dark:text-[#1d1c19]'
+                  : 'border-[var(--nap-line)] text-[var(--nap-mute)] hover:border-[var(--nap-acc)]'
+              }`}
+            >
+              {m.emoji} {en ? m.en : m.es}
+            </button>
+          ))}
+        </div>
+      )}
+
       {summary.count > 0 && (
         <p className="font-ui mt-2 text-xs text-[var(--nap-mute)] tabular-nums">
           {summary.count}{' '}
@@ -127,18 +189,35 @@ export function NapHistoryCard({ history, lang, onDelete, onClearAll }: NapHisto
         </p>
       )}
 
+      <HistoryWeeklyAnalyticsChart
+        history={history}
+        lang={lang}
+        resolvedTheme={resolvedTheme}
+      />
+
       {recent.length === 0 ? (
         <p className="mt-4 py-3 text-sm text-[var(--nap-mute)]">
-          {en ? 'No naps recorded yet' : 'Todavía no hay siestas'}
+          {history.length === 0
+            ? en
+              ? 'No naps recorded yet'
+              : 'Todavía no hay siestas'
+            : en
+              ? 'No naps match this mood tag'
+              : 'No hay siestas con este estado'}
         </p>
       ) : (
         <ul className="mt-3 divide-y divide-[var(--nap-line)]">
           {recent.map((item) => {
             const dateText = formatNapDate(item.s, lang);
             const starsText = item.q > 0 ? ` · ${'⭐'.repeat(item.q)}` : '';
-            const subParts = [item.note?.trim(), item.loc || (en ? 'No location' : 'Sin ubicación')].filter(
-              Boolean,
-            );
+            const moodText =
+              item.mood && item.mood !== 'none' ? getNapMoodLabel(item.mood, lang) : '';
+            const subParts = [
+              moodText,
+              item.moodTag,
+              item.note?.trim(),
+              item.loc || (en ? 'No location' : 'Sin ubicación'),
+            ].filter(Boolean);
             return (
               <li
                 key={item.s}

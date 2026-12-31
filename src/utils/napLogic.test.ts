@@ -7,29 +7,52 @@ import {
   DEFAULT_PROFILE,
   DEFAULT_PROPOSAL_CONFIG,
   DEFAULT_SETTINGS,
+  DEFAULT_SOUND_ENHANCER,
+  FAMILY_BOND_LENSES,
+  LATENCY_OPTIONS,
+  MONITOR_BRANCH_CATALOG,
+  MONITOR_BRAND_CATALOG,
+  NAP_MOOD_OPTIONS,
+  PERSONA_STUDIO_PRESETS,
+  QUICK_MOOD_PRESETS,
   STORAGE_HISTORY_KEY,
   STORAGE_SETTINGS_KEY,
   addNapRecord,
+  analyzeNapTimeReservoir,
+  analyzePostNapSession,
+  analyzeSleepEfficiencyCorrelations,
   appendAccessLog,
+  applyQuickMoodPreset,
+  applyQuickSoundRefinement,
+  buildNapDurationTrend,
   buildNapSessionExportFiles,
+  calculateAgeSleepRecommendation,
   calculateEstimatedWakeTime,
   calculateFadeMultiplier,
   calculateHistorySummary,
   calculateNapTelemetry,
+  calculatePediatricNapPlan,
   calculateProgressFraction,
   calculateRemainingSeconds,
   calculateSleptMinutes,
+  clampAtmosphereVolume,
+  clampChildAgeMonths,
   clampDurationMinutes,
   clampVolume,
   computeDurationFromWakeClock,
   deleteAccessLogEntry,
   deleteNapRecord,
+  evaluateAmbientNoiseLevel,
   evaluateDeviceTelemetryFindings,
   exportHistoryToCsv,
+  findMatchingQuickMoodPreset,
   formatCountdown,
   formatShareMessage,
   generateGoogleProposalMarkdown,
+  getAtmosphereLabel,
+  getNapMoodLabel,
   getRecentHistory,
+  inferMonitorBranch,
   isLowBatteryWarningActive,
   loadAccessLog,
   loadBatteryConfig,
@@ -42,11 +65,15 @@ import {
   loadNapSettings,
   loadProfileConfig,
   loadSmartNapAnalysis,
+  loadSoundEnhancerConfig,
   normalizeNapSessionAudit,
+  summarizeMonitorBranches,
+  syncBranchDevicesHeartbeat,
   normalizeSmartNapAnalysis,
   rateNapRecord,
   resolveTheme,
   sanitizeEndpointHint,
+  sanitizeLocalMoodTag,
   saveAccessLog,
   saveBatteryConfig,
   saveBioAccessSession,
@@ -58,6 +85,7 @@ import {
   saveNapSettings,
   saveProfileConfig,
   saveSmartNapAnalysis,
+  saveSoundEnhancerConfig,
   updateNapNote,
   validateBioAccessEmails,
   type MonitorDevice,
@@ -145,7 +173,7 @@ describe('napLogic storage persistence, notes, and dashboard configs', () => {
     assert.deepEqual(loadNapSettings(corrupt), DEFAULT_SETTINGS);
   });
 
-  it('round-trips valid settings and sanitizes invalid option ids', () => {
+  it('round-trips valid settings and sanitizes invalid option ids including atmosphere overlay', () => {
     const storage = createMemoryStorage({
       [STORAGE_SETTINGS_KEY]: JSON.stringify({
         dur: 45,
@@ -153,6 +181,8 @@ describe('napLogic storage persistence, notes, and dashboard configs', () => {
         mus: 'lull',
         wake: 'bells',
         vol: 80,
+        atmosphere: 'forest',
+        atmosphereVol: 160,
         latencyMin: 10,
         breathingGuide: true,
         noiseShield: 'heavy',
@@ -164,14 +194,28 @@ describe('napLogic storage persistence, notes, and dashboard configs', () => {
     assert.equal(loaded.mus, 'lull');
     assert.equal(loaded.wake, 'bells');
     assert.equal(loaded.vol, 80);
+    assert.equal(loaded.atmosphere, 'forest');
+    assert.equal(loaded.atmosphereVol, 100);
     assert.equal(loaded.latencyMin, 10);
     assert.equal(loaded.breathingGuide, true);
     assert.equal(loaded.noiseShield, 'heavy');
+    assert.equal(clampAtmosphereVolume(1), 5);
+    assert.equal(getAtmosphereLabel('forest', 'en'), '🌲 Forest');
+    assert.equal(getAtmosphereLabel('rain', 'es'), '🌧 Lluvia');
 
-    saveNapSettings(storage, { ...loaded, amb: 'pink', dur: 60, noiseShield: 'off' });
+    saveNapSettings(storage, {
+      ...loaded,
+      amb: 'pink',
+      dur: 60,
+      noiseShield: 'off',
+      atmosphere: 'ocean',
+      atmosphereVol: 42,
+    });
     assert.equal(loadNapSettings(storage).amb, 'pink');
     assert.equal(loadNapSettings(storage).dur, 60);
     assert.equal(loadNapSettings(storage).noiseShield, 'off');
+    assert.equal(loadNapSettings(storage).atmosphere, 'ocean');
+    assert.equal(loadNapSettings(storage).atmosphereVol, 42);
   });
 
   it('adds, rates, updates note, reverses, exports CSV, and deletes nap records cleanly', () => {
@@ -369,6 +413,9 @@ describe('napLogic BioAccess & Google Proposal workflows', () => {
     assert.ok(mdEs.includes('corpdev-inquiries@google.com'));
     assert.ok(mdEs.includes('abcd1234'));
     assert.ok(mdEs.includes('2/6 fases completadas'));
+    assert.ok(mdEs.includes('app web de archivo único'));
+    assert.ok(!/\bpwa\b/i.test(mdEs));
+    assert.ok(!/biom[eé]tr/i.test(mdEs));
 
     const mdEn = generateGoogleProposalMarkdown({
       config: loaded,
@@ -378,6 +425,9 @@ describe('napLogic BioAccess & Google Proposal workflows', () => {
       sessionEmail: 'dalbonjason@gmail.com',
     });
     assert.ok(mdEn.includes('Native Ecosystem Integration'));
+    assert.ok(mdEn.includes('single-file web app'));
+    assert.ok(!/\bpwa\b/i.test(mdEn));
+    assert.ok(!/biometr/i.test(mdEn));
   });
 });
 
@@ -512,6 +562,703 @@ describe('napLogic multi-brand monitor sync, care anomalies, and session export'
     assert.ok(exported.markdownContent.includes('Cuna Cam <script>'));
     assert.ok(!exported.htmlContent.includes('<script>'));
     assert.ok(exported.htmlContent.includes('&lt;script&gt;'));
+  });
+});
+
+describe('napLogic Sound Enhancer Studio perceptual limits and refinements', () => {
+  it('persists perceptual listener ranges, variation patterns, and applies less_pointy/calmer/less_buzz fixes', () => {
+    const storage = createMemoryStorage();
+    assert.deepEqual(loadSoundEnhancerConfig(storage), DEFAULT_SOUND_ENHANCER);
+
+    const motherPreset = {
+      ...DEFAULT_SOUND_ENHANCER,
+      listenerPersona: 'mother' as const,
+      ...PERSONA_STUDIO_PRESETS.mother.defaults,
+      scenePrompt: 'Brisa tibia entre pinos',
+      sceneReference: 'Cabaña en Bariloche',
+    };
+    saveSoundEnhancerConfig(storage, motherPreset);
+    const loaded = loadSoundEnhancerConfig(storage);
+    assert.equal(loaded.listenerPersona, 'mother');
+    assert.equal(loaded.maxLoudnessLufs, -18);
+    assert.equal(loaded.sceneReference, 'Cabaña en Bariloche');
+
+    const lessPointy = applyQuickSoundRefinement(loaded, 'less_pointy');
+    assert.ok(lessPointy.antiPointyPercent >= loaded.antiPointyPercent);
+    assert.ok(lessPointy.highCutHz <= loaded.highCutHz);
+
+    const calmer = applyQuickSoundRefinement(lessPointy, 'calmer');
+    assert.ok(calmer.calmnessPercent >= lessPointy.calmnessPercent);
+    assert.ok(calmer.variationDepthPercent <= lessPointy.variationDepthPercent);
+
+    const lessBuzz = applyQuickSoundRefinement(calmer, 'less_buzz');
+    assert.ok(lessBuzz.antiBuzzPercent >= calmer.antiBuzzPercent);
+    assert.ok(lessBuzz.lowCutHz > calmer.lowCutHz);
+  });
+});
+
+describe('napLogic Quick Mood Presets', () => {
+  it('populates ambient, music, atmosphere, and duration combos cleanly while preserving wake alarm', () => {
+    assert.ok(QUICK_MOOD_PRESETS.some((p) => p.id === 'deep_rest'));
+    assert.ok(QUICK_MOOD_PRESETS.some((p) => p.id === 'light_powernap'));
+    assert.ok(QUICK_MOOD_PRESETS.some((p) => p.id === 'focus_restore'));
+
+    const customBase = { ...DEFAULT_SETTINGS, wake: 'harp' as const };
+    const deepRest = applyQuickMoodPreset(customBase, 'deep_rest');
+    assert.equal(deepRest.amb, 'rain');
+    assert.equal(deepRest.mus, 'lull');
+    assert.equal(deepRest.atmosphere, 'ocean');
+    assert.equal(deepRest.dur, 90);
+    assert.equal(deepRest.wake, 'harp');
+    assert.equal(findMatchingQuickMoodPreset(deepRest), 'deep_rest');
+
+    const focus = applyQuickMoodPreset(deepRest, 'focus_restore');
+    assert.equal(focus.amb, 'alpha10');
+    assert.equal(focus.mus, 'none');
+    assert.equal(focus.atmosphere, 'rain');
+    assert.equal(focus.dur, 25);
+    assert.equal(findMatchingQuickMoodPreset(focus), 'focus_restore');
+
+    const modified = { ...focus, amb: 'white' as const };
+    assert.equal(findMatchingQuickMoodPreset(modified), null);
+  });
+});
+
+describe('napLogic ambient noise intrusion evaluation', () => {
+  it('classifies calm, elevated, and intrusion levels against shield thresholds', () => {
+    const calm = evaluateAmbientNoiseLevel({
+      micActive: false,
+      micRms: 0,
+      noiseShield: 'balanced',
+      shieldBoost: 0,
+    });
+    assert.equal(calm.status, 'calm');
+    assert.equal(calm.intrusionDetected, false);
+    assert.equal(calm.thresholdDb, 58);
+
+    const elevated = evaluateAmbientNoiseLevel({
+      micActive: true,
+      micRms: 0.028,
+      noiseShield: 'balanced',
+      shieldBoost: 0,
+    });
+    assert.equal(elevated.status, 'elevated');
+    assert.equal(elevated.intrusionDetected, false);
+
+    const intrusionByMic = evaluateAmbientNoiseLevel({
+      micActive: true,
+      micRms: 0.14,
+      noiseShield: 'heavy',
+      shieldBoost: 0,
+    });
+    assert.equal(intrusionByMic.status, 'intrusion');
+    assert.equal(intrusionByMic.intrusionDetected, true);
+    assert.equal(intrusionByMic.thresholdDb, 52);
+
+    const intrusionBySurge = evaluateAmbientNoiseLevel({
+      micActive: false,
+      micRms: 0,
+      noiseShield: 'balanced',
+      shieldBoost: 0.22,
+    });
+    assert.equal(intrusionBySurge.status, 'intrusion');
+    assert.equal(intrusionBySurge.intrusionDetected, true);
+  });
+});
+
+describe('napLogic Smart Nap sleep efficiency correlation dashboard', () => {
+  it('returns zeroed summary on empty history and ranks top environmental settings on rated history', () => {
+    const empty = analyzeSleepEfficiencyCorrelations([]);
+    assert.equal(empty.totalSessions, 0);
+    assert.equal(empty.overallEfficiency, 0);
+    assert.equal(empty.optimalPreset, null);
+
+    const sampleHistory: NapRecord[] = [
+      {
+        s: new Date('2026-11-28T13:30:00Z').getTime(),
+        min: 25,
+        loc: 'Casa',
+        q: 5,
+        amb: 'rain',
+        mus: 'lull',
+        atmosphere: 'forest',
+        noiseShield: 'heavy',
+      },
+      {
+        s: new Date('2026-11-29T14:00:00Z').getTime(),
+        min: 20,
+        loc: 'Casa',
+        q: 5,
+        amb: 'rain',
+        mus: 'lull',
+        atmosphere: 'forest',
+        noiseShield: 'heavy',
+      },
+      {
+        s: new Date('2026-11-29T18:00:00Z').getTime(),
+        min: 15,
+        loc: 'Oficina',
+        q: 2,
+        amb: 'white',
+        mus: 'none',
+        atmosphere: 'none',
+        noiseShield: 'off',
+      },
+    ];
+
+    const result = analyzeSleepEfficiencyCorrelations(sampleHistory);
+    assert.equal(result.totalSessions, 3);
+    assert.equal(result.ratedSessions, 3);
+    assert.equal(result.avgQualityStars, 4);
+    assert.equal(result.bestAmbient?.key, 'rain');
+    assert.equal(result.bestAtmosphere?.key, 'forest');
+    assert.equal(result.bestShield?.key, 'heavy');
+    assert.equal(result.bestMusic?.key, 'lull');
+    assert.equal(result.timelinePoints.length, 3);
+    assert.equal(result.optimalPreset?.amb, 'rain');
+    assert.equal(result.optimalPreset?.atmosphere, 'forest');
+    assert.equal(result.optimalPreset?.noiseShield, 'heavy');
+    assert.ok(result.insightsEs.length >= 2);
+    assert.ok(result.insightsEn.length >= 2);
+  });
+});
+
+describe('napLogic post-nap SmartNap & device log efficiency impact analysis', () => {
+  it('keeps realized efficiency high with minimal impact when room & monitors are healthy', () => {
+    const cleanAnalysis = analyzePostNapSession({
+      lang: 'en',
+      smartAnalysis: null,
+      snapshot: {
+        record: { s: 1000, min: 20, loc: 'Bedroom', q: 5, amb: 'rain', atmosphere: 'forest' },
+        startedAt: 1000,
+        endedAt: 1000 + 20 * 60_000,
+        plannedMin: 20,
+        latencyMin: 5,
+        noiseShield: 'balanced',
+        mitigatedSpikes: 0,
+        syncedDevices: [
+          {
+            id: 'nest-1',
+            brand: 'google_nest',
+            name: 'Nursery Nest',
+            model: 'Nest Cam Indoor',
+            roomZone: 'Bedroom',
+            protocol: 'webrtc_cloud',
+            endpointHint: 'nest-home',
+            encryptedStream: true,
+            firmwareUpdated: true,
+            batteryPercent: null,
+            signalDbm: -48,
+            latencyMs: 65,
+            status: 'synced',
+            capabilities: ['video', 'audio', 'motion'],
+            lastHeartbeatAt: 1000,
+          },
+        ],
+        events: [],
+        auditReport: null,
+      },
+    });
+
+    assert.equal(cleanAnalysis.impactLevel, 'minimal');
+    assert.equal(cleanAnalysis.breakdown.netImpactDelta, 0);
+    assert.equal(cleanAnalysis.breakdown.realizedEfficiency, cleanAnalysis.breakdown.baselineEfficiency);
+    assert.equal(cleanAnalysis.findings.length, 0);
+  });
+
+  it('correlates SmartNap vulnerabilities, loud noise intrusions, and unstable device logs into realized sleep efficiency', () => {
+    const smart = normalizeSmartNapAnalysis({
+      vulnerabilityScore: 78,
+      shieldLevel: 'high',
+      overallVerdict: 'High street exposure requires heavy masking.',
+      roomVulnerabilities: [
+        {
+          area: 'Street Window',
+          riskLevel: 'high',
+          finding: 'Thin glass leaks passing sirens.',
+          mitigation: 'Seal sash and run Heavy Shield.',
+        },
+      ],
+      recommendedProfile: {
+        ambient: 'brown',
+        music: 'lull',
+        wake: 'soft',
+        noiseShield: 'heavy',
+        durationMin: 25,
+        latencyMin: 5,
+        breathingGuide: true,
+        recommendedVolume: 70,
+        maskingStrategy: 'Use Heavy Shield with brown noise',
+      },
+      companionNote: 'Stay safe.',
+    });
+
+    const unstableDev: MonitorDevice = {
+      id: 'tapo-bad',
+      brand: 'tapo',
+      name: 'Hallway Cam',
+      model: 'Tapo C225',
+      roomZone: 'Hallway',
+      protocol: 'onvif_rtsp',
+      endpointHint: '192.168.1.50',
+      encryptedStream: false,
+      firmwareUpdated: true,
+      batteryPercent: 12,
+      signalDbm: -82,
+      latencyMs: 560,
+      status: 'attention',
+      capabilities: ['video', 'audio'],
+      lastHeartbeatAt: 2000,
+    };
+
+    const impact = analyzePostNapSession({
+      lang: 'en',
+      smartAnalysis: smart,
+      snapshot: {
+        record: { s: 1000, min: 25, loc: 'Bedroom', q: 4, amb: 'rain' },
+        startedAt: 1000,
+        endedAt: 1000 + 25 * 60_000,
+        plannedMin: 25,
+        latencyMin: 5,
+        noiseShield: 'off',
+        mitigatedSpikes: 2,
+        syncedDevices: [unstableDev],
+        events: [
+          {
+            id: 'ev-1',
+            timestamp: 5000,
+            kind: 'audio_peak',
+            note: 'Siren burst 76 dB detected by Mic Sentinel',
+            severity: 'warning',
+          },
+          {
+            id: 'ev-2',
+            timestamp: 9000,
+            deviceId: unstableDev.id,
+            deviceName: unstableDev.name,
+            kind: 'device_dropout',
+            note: 'RTSP heartbeat missed 14s',
+            severity: 'critical',
+          },
+        ],
+        auditReport: null,
+      },
+    });
+
+    assert.equal(impact.smartNapSynced, true);
+    assert.equal(impact.shieldMatchedRecommendation, false);
+    assert.equal(impact.impactLevel, 'significant');
+    assert.ok(impact.breakdown.roomVulnerabilityDelta < 0);
+    assert.ok(impact.breakdown.noiseImpactDelta < 0);
+    assert.ok(impact.breakdown.connectivityImpactDelta < 0);
+    assert.ok(impact.breakdown.realizedEfficiency < impact.breakdown.baselineEfficiency);
+    assert.ok(impact.findings.some((f) => f.source === 'smart_nap'));
+    assert.ok(impact.findings.some((f) => f.source === 'noise_event'));
+    assert.ok(impact.findings.some((f) => f.source === 'device_log'));
+
+    const exported = buildNapSessionExportFiles({
+      snapshot: {
+        record: { s: 1000, min: 25, loc: 'Bedroom', q: 4, amb: 'rain' },
+        startedAt: 1000,
+        endedAt: 1000 + 25 * 60_000,
+        plannedMin: 25,
+        latencyMin: 5,
+        noiseShield: 'off',
+        mitigatedSpikes: 2,
+        syncedDevices: [unstableDev],
+        events: [],
+        auditReport: null,
+      },
+      smartAnalysis: smart,
+      lang: 'en',
+    });
+    assert.ok(exported.jsonContent.includes('"postNapImpact"'));
+    assert.ok(exported.markdownContent.includes('Post-Nap Efficiency & Environment Impact'));
+    assert.ok(exported.htmlContent.includes('Post-Nap Efficiency &amp; Environment Impact'));
+  });
+});
+
+describe('napLogic local-only Nap Mood tags & Age Hours Calculator', () => {
+  it('sanitizes private client mood hashtags strictly and persists mood tags locally', () => {
+    assert.ok(NAP_MOOD_OPTIONS.some((m) => m.value === 'recharge'));
+    assert.ok(NAP_MOOD_OPTIONS.some((m) => m.value === 'deep_reset'));
+    assert.ok(NAP_MOOD_OPTIONS.some((m) => m.value === 'quick_power'));
+    assert.ok(NAP_MOOD_OPTIONS.some((m) => m.value === 'calm_care'));
+
+    assert.equal(sanitizeLocalMoodTag(''), '');
+    assert.equal(sanitizeLocalMoodTag('   ###  '), '');
+    assert.equal(sanitizeLocalMoodTag('siesta bebé <script>!'), '#siestabebéscript');
+    assert.equal(
+      sanitizeLocalMoodTag('abcdefghijklmnopqrstuvwxyz12345'),
+      '#abcdefghijklmnopqrst',
+    );
+    assert.equal(getNapMoodLabel('recharge', 'en'), '🔋 Recharge');
+
+    const storage = createMemoryStorage();
+    saveNapSettings(storage, {
+      ...DEFAULT_SETTINGS,
+      mood: 'deep_reset',
+      moodTag: '##crib_watch!!',
+    });
+    const loaded = loadNapSettings(storage);
+    assert.equal(loaded.mood, 'deep_reset');
+    assert.equal(loaded.moodTag, '#crib_watch');
+
+    const csv = exportHistoryToCsv([
+      {
+        s: 1700000000000,
+        min: 25,
+        loc: 'Home',
+        q: 5,
+        amb: 'rain',
+        mood: 'recharge',
+        moodTag: '#crib_watch',
+      },
+    ]);
+    assert.ok(csv.includes(',mood,mood_tag,'));
+    assert.ok(csv.includes('"recharge","#crib_watch"'));
+
+    const corr = analyzeSleepEfficiencyCorrelations([
+      { s: 1700000000000, min: 25, loc: '', q: 5, mood: 'recharge' },
+      { s: 1700001000000, min: 15, loc: '', q: 3, mood: 'quick_power' },
+    ]);
+    assert.equal(corr.bestMood?.key, 'recharge');
+    assert.equal(corr.moodCorrelations.length, 2);
+  });
+
+  it('computes age-based daily sleep hours and caregiver perception caps cleanly', () => {
+    const infantRec = calculateAgeSleepRecommendation({
+      ageGroup: 'infant_4_11m',
+      role: 'parent_caregiver',
+    });
+    assert.equal(infantRec.band.totalDailyHoursMin, 12);
+    assert.equal(infantRec.band.totalDailyHoursMax, 16);
+    assert.equal(infantRec.suggestedMood, 'recharge');
+    assert.equal(infantRec.suggestedVolumeCeiling, 45);
+
+    const siblingRec = calculateAgeSleepRecommendation({
+      ageGroup: 'teen_14_17y',
+      role: 'older_sibling',
+    });
+    assert.equal(siblingRec.recommendedNapMin, 20);
+    assert.equal(siblingRec.suggestedMood, 'calm_care');
+    assert.equal(siblingRec.suggestedVolumeCeiling, 40);
+  });
+});
+
+describe('napLogic Pediatric Age-Based Nap Calculator & 20m Latency Buffer', () => {
+  it('supports up to 20-minute sleep latency buffers and clamps months cleanly', () => {
+    assert.ok(LATENCY_OPTIONS.includes(5));
+    assert.ok(LATENCY_OPTIONS.includes(10));
+    assert.ok(LATENCY_OPTIONS.includes(20));
+
+    assert.equal(clampChildAgeMonths(-4), 0);
+    assert.equal(clampChildAgeMonths(9.6), 10);
+    assert.equal(clampChildAgeMonths(120), 72);
+    assert.equal(clampChildAgeMonths(Number.NaN), 6);
+  });
+
+  it('suggests optimal pediatric nap durations, fade-out ear protection, and latency buffers across age stages', () => {
+    const newborn = calculatePediatricNapPlan(2, 'fussy_rocking');
+    assert.equal(newborn.band.id, 'newborn_0_3m');
+    assert.equal(newborn.band.optimalNapMin, 45);
+    assert.equal(newborn.suggestedLatencyMin, 5);
+    assert.equal(newborn.suggestedSettings.fadeSec, 30);
+    assert.equal(newborn.suggestedSettings.vol, 40);
+    assert.equal(newborn.suggestedSettings.mood, 'calm_care');
+
+    const infant = calculatePediatricNapPlan(7, 'post_feeding');
+    assert.equal(infant.band.id, 'infant_6_8m');
+    assert.equal(infant.band.optimalNapMin, 60);
+    assert.equal(infant.suggestedLatencyMin, 10);
+    assert.equal(infant.suggestedSettings.dur, 60);
+    assert.equal(infant.suggestedSettings.latencyMin, 10);
+
+    const toddler = calculatePediatricNapPlan(19, 'long_wind_down');
+    assert.equal(toddler.band.id, 'toddler_18_23m');
+    assert.equal(toddler.band.optimalNapMin, 90);
+    assert.equal(toddler.suggestedLatencyMin, 20);
+
+    const preschool = calculatePediatricNapPlan(42, 'calm_ready');
+    assert.equal(preschool.band.id, 'preschool_36_59m');
+    assert.equal(preschool.band.optimalNapMin, 45);
+    assert.equal(preschool.suggestedSettings.mus, 'none');
+    assert.equal(preschool.suggestedSettings.fadeSec, 15);
+  });
+});
+
+describe('napLogic Multi-Brancher & Store-Brand Surveillance Sync', () => {
+  it('includes retail store baby-care and surveillance brands plus multi-area branch catalog', () => {
+    assert.ok(MONITOR_BRAND_CATALOG.some((b) => b.brand === 'philips_avent'));
+    assert.ok(MONITOR_BRAND_CATALOG.some((b) => b.brand === 'motorola_nursery'));
+    assert.ok(MONITOR_BRAND_CATALOG.some((b) => b.brand === 'vtech'));
+    assert.ok(MONITOR_BRAND_CATALOG.some((b) => b.brand === 'ezviz_reolink'));
+    assert.ok(MONITOR_BRANCH_CATALOG.length >= 6);
+
+    assert.equal(inferMonitorBranch('Cuna bebé'), 'nursery');
+    assert.equal(inferMonitorBranch('Pasillo entrada'), 'hallway');
+    assert.equal(inferMonitorBranch('Tienda / Studio'), 'studio_store');
+  });
+
+  it('summarizes active branches and refreshes local heartbeat latencies per branch', () => {
+    const storage = createMemoryStorage();
+    saveMonitorDevices(storage, [
+      {
+        id: 'm1',
+        brand: 'philips_avent',
+        name: 'Avent Cuna',
+        model: 'SCD923',
+        roomZone: 'Cuna / Bebé',
+        branchId: 'nursery',
+        syncChannel: 'fhss_direct',
+        surveillanceMode: 'baby_care',
+        protocol: 'fhss_local',
+        endpointHint: 'fhss-ch2',
+        encryptedStream: true,
+        firmwareUpdated: true,
+        batteryPercent: 88,
+        signalDbm: -46,
+        latencyMs: 90,
+        status: 'synced',
+        capabilities: ['video', 'audio'],
+        lastHeartbeatAt: 1000,
+      },
+      {
+        id: 'm2',
+        brand: 'ezviz_reolink',
+        name: 'Reolink Pasillo',
+        model: 'E1 Pro',
+        roomZone: 'Pasillo / Acceso',
+        branchId: 'hallway',
+        syncChannel: 'local_lan',
+        surveillanceMode: 'perimeter_watch',
+        protocol: 'onvif_rtsp',
+        endpointHint: '192.168.1.45',
+        encryptedStream: true,
+        firmwareUpdated: true,
+        batteryPercent: null,
+        signalDbm: -55,
+        latencyMs: 120,
+        status: 'synced',
+        capabilities: ['video', 'motion'],
+        lastHeartbeatAt: 1000,
+      },
+    ]);
+
+    const loaded = loadMonitorDevices(storage);
+    assert.equal(loaded.length, 2);
+    assert.equal(loaded[0].branchId, 'nursery');
+    assert.equal(loaded[1].surveillanceMode, 'perimeter_watch');
+
+    const summaries = summarizeMonitorBranches(loaded);
+    assert.equal(summaries.length, 2);
+    assert.equal(summaries[0].localChannelCount, 1);
+
+    const syncedNursery = syncBranchDevicesHeartbeat(loaded, 'nursery', 5000);
+    assert.equal(syncedNursery[0].latencyMs, 24);
+    assert.equal(syncedNursery[0].lastHeartbeatAt, 5000);
+    assert.equal(syncedNursery[1].latencyMs, 120);
+
+    const syncedAll = syncBranchDevicesHeartbeat(loaded, 'all', 9000);
+    assert.equal(syncedAll[1].latencyMs, 42);
+    assert.equal(syncedAll[1].lastHeartbeatAt, 9000);
+  });
+});
+
+describe('napLogic Nap Time Reservoir (Contenedor) & Kaleidoscope Visualizer', () => {
+  it('provides calm first-nap cradle preview geometry even before naps are logged', () => {
+    const emptyRes = analyzeNapTimeReservoir({
+      history: [],
+      dailyGoalMin: 90,
+      bondLens: 'mother_cradle',
+      scope: 'first_naps',
+      currentSettings: {
+        amb: 'pink',
+        mus: 'lull',
+        atmosphere: 'rain',
+        noiseShield: 'balanced',
+      },
+    });
+
+    assert.equal(FAMILY_BOND_LENSES.length, 3);
+    assert.equal(emptyRes.totalMinutes, 0);
+    assert.equal(emptyRes.totalHours, 0);
+    assert.equal(emptyRes.dominantAmbient, 'pink');
+    assert.equal(emptyRes.dominantMusic, 'lull');
+    assert.equal(emptyRes.dominantAtmosphere, 'rain');
+    assert.equal(emptyRes.dominantShield, 'balanced');
+    assert.ok(emptyRes.kaleidoscope.petalCount >= 6 && emptyRes.kaleidoscope.petalCount <= 16);
+    assert.ok(emptyRes.kaleidoscope.harmonyScore >= 52);
+  });
+
+  it('aggregates reservoir hours, first-naps scope, shield coverage, and lens modulation accurately', () => {
+    const now = new Date('2026-11-30T15:00:00Z').getTime();
+    const history: NapRecord[] = [
+      {
+        s: now - 3 * 86_400_000,
+        min: 45,
+        loc: 'Crib',
+        q: 5,
+        amb: 'pink',
+        mus: 'lull',
+        atmosphere: 'rain',
+        noiseShield: 'heavy',
+        mood: 'calm_care',
+      },
+      {
+        s: now - 2 * 86_400_000,
+        min: 60,
+        loc: 'Crib',
+        q: 4,
+        amb: 'pink',
+        mus: 'lull',
+        atmosphere: 'forest',
+        noiseShield: 'balanced',
+        mood: 'calm_care',
+      },
+      {
+        s: now - 3_600_000,
+        min: 30,
+        loc: 'Home',
+        q: 5,
+        amb: 'delta174',
+        mus: 'lull',
+        atmosphere: 'ocean',
+        noiseShield: 'heavy',
+        mood: 'recharge',
+      },
+    ];
+
+    const motherRes = analyzeNapTimeReservoir({
+      history,
+      dailyGoalMin: 60,
+      bondLens: 'mother_cradle',
+      scope: 'first_naps',
+      nowMs: now,
+    });
+
+    assert.equal(motherRes.totalMinutes, 135);
+    assert.equal(motherRes.totalHours, 2.3);
+    assert.equal(motherRes.todayMinutes, 30);
+    assert.equal(motherRes.goalProgressPercent, 50);
+    assert.equal(motherRes.firstNapsCount, 3);
+    assert.equal(motherRes.babyCribNapsCount, 3);
+    assert.equal(motherRes.shieldCoveragePercent, 100);
+    assert.equal(motherRes.dominantAmbient, 'pink');
+    assert.equal(motherRes.dominantMusic, 'lull');
+    assert.equal(motherRes.dominantShield, 'heavy');
+    assert.equal(motherRes.kaleidoscope.pulseBpm, 5.5);
+
+    const fatherRes = analyzeNapTimeReservoir({
+      history,
+      dailyGoalMin: 60,
+      bondLens: 'father_watch',
+      scope: 'shield_cradle',
+      nowMs: now,
+    });
+    assert.equal(fatherRes.kaleidoscope.pulseBpm, 6.5);
+    assert.notEqual(fatherRes.kaleidoscope.palettePrimary, motherRes.kaleidoscope.palettePrimary);
+  });
+});
+
+describe('buildNapDurationTrend', () => {
+  it('handles empty history gracefully with helpful mentor guidance', () => {
+    const res = buildNapDurationTrend([]);
+    assert.equal(res.points.length, 0);
+    assert.equal(res.totalHistoryCount, 0);
+    assert.equal(res.avgDurationMin, 0);
+    assert.equal(res.latestDurationMin, null);
+    assert.ok(res.mentorNoteEn.length > 10);
+    assert.ok(res.mentorNoteEs.length > 10);
+  });
+
+  it('sorts chronologically, slices window after filtering days & behaviors, and computes day-characteristic contrast', () => {
+    // Use local-time dates to ensure weekday/weekend classification is deterministic
+    const mon = new Date(2026, 10, 23, 13, 30).getTime(); // Monday
+    const tue = new Date(2026, 10, 24, 14, 0).getTime(); // Tuesday
+    const wed = new Date(2026, 10, 25, 13, 15).getTime(); // Wednesday
+    const sat = new Date(2026, 10, 28, 15, 0).getTime(); // Saturday
+    const sun = new Date(2026, 10, 29, 15, 30).getTime(); // Sunday
+    const mon2 = new Date(2026, 10, 30, 14, 10).getTime(); // Monday
+
+    // Intentionally pass unsorted history
+    const history: NapRecord[] = [
+      { s: sat, min: 50, loc: 'Home', q: 5, amb: 'ocean', mood: 'deep_reset', noiseShield: 'heavy' },
+      { s: mon, min: 20, loc: 'Office', q: 4, amb: 'rain', mood: 'quick_power', noiseShield: 'balanced' },
+      { s: sun, min: 40, loc: 'Home', q: 5, amb: 'ocean', mood: 'deep_reset', noiseShield: 'heavy' },
+      { s: wed, min: 24, loc: 'Home', q: 5, amb: 'pink', mood: 'recharge', noiseShield: 'balanced' },
+      { s: tue, min: 22, loc: 'Home', q: 4, amb: 'rain', mood: 'quick_power', noiseShield: 'balanced' },
+      { s: mon2, min: 30, loc: 'Home', q: 5, amb: 'rain', mood: 'recharge', noiseShield: 'heavy' },
+    ];
+
+    const allRes = buildNapDurationTrend(history, {
+      sessionWindow: 'all',
+      dayFilter: 'all',
+      behaviorFilter: 'all',
+    });
+    assert.equal(allRes.totalHistoryCount, 6);
+    assert.equal(allRes.points.length, 6);
+    assert.ok(allRes.points[0].timestampMs < allRes.points[5].timestampMs);
+    assert.equal(allRes.weekdayCount, 4);
+    assert.equal(allRes.weekendCount, 2);
+    assert.equal(allRes.weekdayAvgMin, 24);
+    assert.equal(allRes.weekendAvgMin, 45);
+    assert.equal(allRes.latestDurationMin, 30);
+    assert.equal(allRes.shortestDurationMin, 20);
+    assert.equal(allRes.longestDurationMin, 50);
+    assert.ok(allRes.mentorNoteEn.includes('45 min') && allRes.mentorNoteEn.includes('24 min'));
+
+    // Filter weekdays + Rain ambient + last 2
+    const weekdayRain = buildNapDurationTrend(history, {
+      sessionWindow: 5,
+      dayFilter: 'weekdays',
+      behaviorFilter: 'amb:rain',
+    });
+    assert.equal(weekdayRain.matchingFilteredCount, 3);
+    assert.deepEqual(
+      weekdayRain.points.map((p) => p.durationMin),
+      [20, 22, 30],
+    );
+
+    // Filter weekends + deep_reset mood
+    const weekendDeep = buildNapDurationTrend(history, {
+      sessionWindow: 10,
+      dayFilter: 'weekends',
+      behaviorFilter: 'mood:deep_reset',
+    });
+    assert.equal(weekendDeep.points.length, 2);
+    assert.equal(weekendDeep.avgDurationMin, 45);
+
+    // Specific day (Monday)
+    const mondayOnly = buildNapDurationTrend(history, {
+      sessionWindow: 10,
+      dayFilter: 'mon',
+      behaviorFilter: 'all',
+    });
+    assert.equal(mondayOnly.points.length, 2);
+    assert.equal(mondayOnly.avgDurationMin, 25);
+
+    // Filtered-empty state
+    const emptyFilter = buildNapDurationTrend(history, {
+      dayFilter: 'weekends',
+      behaviorFilter: 'mood:quick_power',
+    });
+    assert.equal(emptyFilter.points.length, 0);
+    assert.equal(emptyFilter.totalHistoryCount, 6);
+    assert.equal(emptyFilter.matchingFilteredCount, 0);
+  });
+
+  it('disambiguates X-axis labels when multiple naps occur on the same calendar day', () => {
+    const morning = new Date(2026, 11, 1, 10, 15).getTime();
+    const afternoon = new Date(2026, 11, 1, 14, 45).getTime();
+    const res = buildNapDurationTrend([
+      { s: morning, min: 20, loc: 'Home', q: 4, amb: 'rain' },
+      { s: afternoon, min: 35, loc: 'Home', q: 5, amb: 'rain' },
+    ]);
+    assert.equal(res.points.length, 2);
+    assert.notEqual(res.points[0].shortLabelEn, res.points[1].shortLabelEn);
+    assert.ok(res.points[0].shortLabelEn.includes('10:15'));
+    assert.ok(res.points[1].shortLabelEn.includes('14:45'));
   });
 });
 

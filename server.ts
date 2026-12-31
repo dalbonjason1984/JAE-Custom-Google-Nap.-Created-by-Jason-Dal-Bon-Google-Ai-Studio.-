@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import express, { type Request, type Response } from 'express';
 import fs from 'fs';
+import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
@@ -229,8 +230,71 @@ function getApiKey(): string | null {
   return key;
 }
 
+function parseGeminiError(err: unknown, fallback: string): { status: number; message: string } {
+  const rawMessage = err instanceof Error ? err.message : fallback;
+  let cleanMessage = rawMessage;
+  let parsedCode: number | null = null;
+
+  const trimmed = rawMessage.trim();
+  if (trimmed.startsWith('{')) {
+    try {
+      const obj = JSON.parse(trimmed) as {
+        error?: { code?: number; message?: string; status?: string };
+        message?: string;
+        code?: number;
+      };
+      if (obj.error?.message) {
+        cleanMessage = obj.error.message;
+        if (typeof obj.error.code === 'number') parsedCode = obj.error.code;
+      } else if (obj.message) {
+        cleanMessage = obj.message;
+        if (typeof obj.code === 'number') parsedCode = obj.code;
+      }
+    } catch {
+      // Keep raw message if not JSON
+    }
+  }
+
+  const status =
+    parsedCode === 403 || rawMessage.includes('403') || rawMessage.includes('PERMISSION_DENIED')
+      ? 403
+      : parsedCode === 429 || rawMessage.includes('429') || rawMessage.includes('RESOURCE_EXHAUSTED')
+        ? 429
+        : parsedCode === 404 || rawMessage.includes('404')
+          ? 404
+          : parsedCode === 503 || rawMessage.includes('503') || rawMessage.includes('UNAVAILABLE')
+            ? 503
+            : 502;
+
+  return { status, message: cleanMessage };
+}
+
+async function generateWithRetry(
+  ai: GoogleGenAI,
+  params: Parameters<GoogleGenAI['models']['generateContent']>[0],
+  maxRetries = 2,
+) {
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await ai.models.generateContent(params);
+    } catch (err: unknown) {
+      lastError = err;
+      const { status } = parseGeminiError(err, '');
+      const retryable = status === 503 || status === 429;
+      if (!retryable || attempt === maxRetries) {
+        throw err;
+      }
+      const delayMs = 650 * (attempt + 1);
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+  }
+  throw lastError;
+}
+
 async function createServer() {
   const app = express();
+  const httpServer = http.createServer(app);
   app.use(express.json({ limit: '48kb' }));
 
   app.get('/api/health', (_req: Request, res: Response) => {
@@ -289,7 +353,7 @@ async function createServer() {
       .join('\n');
 
     try {
-      const response = await ai.models.generateContent({
+      const response = await generateWithRetry(ai, {
         model: 'gemini-4-hydrogen',
         contents: prompt,
         config: {
@@ -374,15 +438,7 @@ async function createServer() {
         model: 'gemini-4-hydrogen',
       });
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Smart Nap AI analysis failed.';
-      const status =
-        message.includes('403') || message.includes('PERMISSION_DENIED')
-          ? 403
-          : message.includes('429') || message.includes('RESOURCE_EXHAUSTED')
-            ? 429
-            : message.includes('404')
-              ? 404
-              : 502;
+      const { status, message } = parseGeminiError(err, 'Smart Nap AI analysis failed.');
       res.status(status).json({ error: message });
     }
   });
@@ -454,7 +510,7 @@ async function createServer() {
       .join('\n');
 
     try {
-      const response = await ai.models.generateContent({
+      const response = await generateWithRetry(ai, {
         model: 'gemini-4-hydrogen',
         contents: prompt,
         config: {
@@ -523,15 +579,141 @@ async function createServer() {
         model: 'gemini-4-hydrogen',
       });
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Nap session audit failed.';
-      const status =
-        message.includes('403') || message.includes('PERMISSION_DENIED')
-          ? 403
-          : message.includes('429') || message.includes('RESOURCE_EXHAUSTED')
-            ? 429
-            : message.includes('404')
-              ? 404
-              : 502;
+      const { status, message } = parseGeminiError(err, 'Nap session audit failed.');
+      res.status(status).json({ error: message });
+    }
+  });
+
+  app.post('/api/sound-studio/design', async (req: Request, res: Response) => {
+    const apiKey = getApiKey();
+    if (!apiKey) {
+      res.status(503).json({
+        error:
+          'GEMINI_API_KEY is not configured yet. Please add your key in Settings > Secrets to design custom movie/place soundscapes with AI.',
+      });
+      return;
+    }
+
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      res.status(400).json({ error: 'Invalid request body.' });
+      return;
+    }
+
+    const raw = req.body as Record<string, unknown>;
+    const lang = raw.lang === 'en' ? 'en' : 'es';
+    const mode = raw.mode === 'refine' ? 'refine' : 'create';
+    const scenePrompt =
+      typeof raw.scenePrompt === 'string' ? raw.scenePrompt.trim().slice(0, 280) : '';
+    const sceneReference =
+      typeof raw.sceneReference === 'string' ? raw.sceneReference.trim().slice(0, 160) : '';
+    const refinementNote =
+      typeof raw.refinementNote === 'string' ? raw.refinementNote.trim().slice(0, 240) : '';
+    const listenerPersona =
+      raw.listenerPersona === 'mother' || raw.listenerPersona === 'father'
+        ? raw.listenerPersona
+        : 'adult_self';
+    const hasUploadedAudio = Boolean(raw.hasUploadedAudio);
+    const audioHint =
+      typeof raw.audioAnalysisHint === 'string'
+        ? raw.audioAnalysisHint.trim().slice(0, 140)
+        : '';
+
+    const currentCfg =
+      raw.currentConfig && typeof raw.currentConfig === 'object'
+        ? (raw.currentConfig as Record<string, unknown>)
+        : {};
+
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+
+    const targetLanguage = lang === 'en' ? 'English' : 'Spanish';
+
+    const prompt = [
+      `You are the JAE Custom Web Audio Sound Designer & Mastering Enhancer for Google Nap.`,
+      `Task mode: ${mode === 'refine' ? 'REFINE existing sleep sound parameters based on user critique' : 'CREATE calm sleep soundscape from user description and movie/place reference'}.`,
+      `Target listener perceptual role: ${listenerPersona} (remember: mother needs vocal/crib frequency transparency around 2-4kHz & safe max -18 LUFS; father prefers buzz-free low masking; adult_self allows full enveloping sleep soundscape).`,
+      `User desired sound description: "${scenePrompt || 'Calm natural atmosphere for restorative rest'}"`,
+      `Movie or real-world place reference: "${sceneReference || 'Quiet pine cabin at dusk'}"`,
+      hasUploadedAudio
+        ? `User also uploaded a local reference audio file (${audioHint || 'decoded locally'}). Shape the mastering filter chain to keep it soft, warm, and non-fatiguing.`
+        : `No external audio file uploaded; synthesize purely with Google Nap's Web Audio layers + enhancer chain.`,
+      mode === 'refine' && refinementNote
+        ? `CRITICAL USER CORRECTION REQUEST: "${refinementNote}". Adjust antiPointyPercent, highCutHz, lowCutHz, antiBuzzPercent, calmnessPercent, warmthPercent, variationDepthPercent, and variationCycleSec accordingly.`
+        : '',
+      `Current studio settings: lowCutHz=${String(currentCfg.lowCutHz ?? 55)}, highCutHz=${String(currentCfg.highCutHz ?? 2600)}, antiPointyPercent=${String(currentCfg.antiPointyPercent ?? 70)}, antiBuzzPercent=${String(currentCfg.antiBuzzPercent ?? 72)}, calmnessPercent=${String(currentCfg.calmnessPercent ?? 80)}, warmthPercent=${String(currentCfg.warmthPercent ?? 65)}, variationPattern=${String(currentCfg.variationPattern ?? 'organic_drift')}, variationDepthPercent=${String(currentCfg.variationDepthPercent ?? 18)}.`,
+      `Respond strictly in ${targetLanguage}.`,
+      `Select recommendedAmbient strictly from: none, rain, ocean, pink, brown, binaural, alpha10, delta174.`,
+      `Select recommendedAtmosphere strictly from: none, forest, rain, ocean.`,
+      `Select variationPattern strictly from: steady, breathing_swell, organic_drift, horizon_tide.`,
+      `Ensure sounds are NEVER pointy/harsh ("punzudo") and NEVER have low-end hum/buzz ("zumbido").`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    try {
+      const response = await generateWithRetry(ai, {
+        model: 'gemini-4-hydrogen',
+        contents: prompt,
+        config: {
+          systemInstruction:
+            'You are a world-class acoustic mastering engineer and sleep soundscape designer. Translate evocative film/location descriptions and user feedback ("menos punzudo", "sin zumbido", "más calmo") into clean, bounded Web Audio filter and LFO parameters.',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              sceneLayerTitle: {
+                type: Type.STRING,
+                description: 'Short uppercase HUD layer title (max 24 chars), e.g. TOTORO RAIN FOREST',
+              },
+              recommendedAmbient: {
+                type: Type.STRING,
+                description: 'One of: none, rain, ocean, pink, brown, binaural, alpha10, delta174',
+              },
+              recommendedAtmosphere: {
+                type: Type.STRING,
+                description: 'One of: none, forest, rain, ocean',
+              },
+              atmosphereVol: { type: Type.INTEGER },
+              variationPattern: {
+                type: Type.STRING,
+                description: 'One of: steady, breathing_swell, organic_drift, horizon_tide',
+              },
+              variationDepthPercent: { type: Type.INTEGER },
+              variationCycleSec: { type: Type.INTEGER },
+              lowCutHz: { type: Type.INTEGER },
+              highCutHz: { type: Type.INTEGER },
+              antiPointyPercent: { type: Type.INTEGER },
+              antiBuzzPercent: { type: Type.INTEGER },
+              calmnessPercent: { type: Type.INTEGER },
+              warmthPercent: { type: Type.INTEGER },
+              maxLoudnessLufs: { type: Type.INTEGER },
+              designerNote: {
+                type: Type.STRING,
+                description: 'Concise 1-2 sentence explanation of how the movie/place sound or correction was shaped.',
+              },
+            },
+          },
+        },
+      });
+
+      const rawText = (response.text ?? '').trim();
+      if (!rawText) {
+        res.status(502).json({ error: 'Sound Studio AI returned an empty response.' });
+        return;
+      }
+      const parsed = JSON.parse(rawText) as Record<string, unknown>;
+      res.json({
+        ...parsed,
+        model: 'gemini-4-hydrogen',
+      });
+    } catch (err: unknown) {
+      const { status, message } = parseGeminiError(err, 'Sound Studio AI design failed.');
       res.status(status).json({ error: message });
     }
   });
@@ -539,7 +721,11 @@ async function createServer() {
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        ws: { server: httpServer },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -556,7 +742,7 @@ async function createServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`Google Nap server listening on http://0.0.0.0:${PORT}`);
   });
 }

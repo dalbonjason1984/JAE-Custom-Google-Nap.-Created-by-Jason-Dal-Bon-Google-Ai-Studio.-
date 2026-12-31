@@ -1,12 +1,15 @@
 import { Mic, MicOff, Shield, ShieldAlert } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { type NapAudioEngine } from '../utils/napAudio';
 import {
   calculateProgressFraction,
+  evaluateAmbientNoiseLevel,
   formatCountdown,
   getAmbientLabel,
+  getAtmosphereLabel,
   getMusicLabel,
   getWakeLabel,
+  type AmbientNoiseReading,
   type AppLanguage,
   type AppMode,
   type NapSessionEvent,
@@ -14,6 +17,7 @@ import {
   type NoiseShieldLevel,
 } from '../utils/napLogic';
 import { BreathingGuide } from './BreathingGuide';
+import { NapSoundscapeCanvas } from './NapSoundscapeCanvas';
 
 interface NapActiveCardProps {
   remainingSeconds: number;
@@ -39,14 +43,6 @@ interface NapActiveCardProps {
 const RING_RADIUS = 78;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
-interface Particle {
-  x: number;
-  y: number;
-  r: number;
-  speed: number;
-  phase: number;
-}
-
 export function NapActiveCard({
   remainingSeconds,
   totalSeconds,
@@ -68,30 +64,23 @@ export function NapActiveCard({
   onStopEarly,
 }: NapActiveCardProps) {
   const en = lang === 'en';
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const particlesRef = useRef<Particle[]>([]);
-  const mitigatedRef = useRef<number>(0);
   const surgeTimerRef = useRef<number | null>(null);
   const [micSentinelActive, setMicSentinelActive] = useState(false);
   const [mitigatedCount, setMitigatedCount] = useState(0);
   const [sentinelNote, setSentinelNote] = useState<string | null>(null);
   const [surgeActive, setSurgeActive] = useState(false);
+  const [noiseReading, setNoiseReading] = useState<AmbientNoiseReading>(() =>
+    evaluateAmbientNoiseLevel({
+      micActive: false,
+      micRms: 0,
+      noiseShield: settings.noiseShield,
+      shieldBoost: 0,
+    }),
+  );
 
   const progressFraction = calculateProgressFraction(totalSeconds, remainingSeconds);
   const strokeDashoffset = RING_CIRCUMFERENCE * (1 - progressFraction);
   const shouldShowCanvas = mode !== 'audio' && showVisualizer;
-
-  useEffect(() => {
-    if (particlesRef.current.length === 0) {
-      particlesRef.current = Array.from({ length: 24 }, (_, idx) => ({
-        x: ((idx * 37) % 100) / 100,
-        y: ((idx * 53 + 17) % 100) / 100,
-        r: 1.2 + (idx % 3) * 0.7,
-        speed: 0.00018 + (idx % 4) * 0.00006,
-        phase: idx * 0.85,
-      }));
-    }
-  }, []);
 
   useEffect(() => {
     return () => {
@@ -102,192 +91,15 @@ export function NapActiveCard({
     };
   }, [audioEngine]);
 
-  useEffect(() => {
-    if (!shouldShowCanvas) return;
-
-    const reducedMotion =
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    let rafId = 0;
-    let smoothLow = 0.08;
-    let smoothMid = 0.06;
-    let smoothHigh = 0.04;
-    let t = 0;
-
-    const renderFrame = () => {
-      const canvas = canvasRef.current;
-      if (!canvas) return;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-
-      const dpr = typeof window !== 'undefined' ? Math.min(2, window.devicePixelRatio || 1) : 1;
-      const cssW = canvas.clientWidth || 520;
-      const cssH = canvas.clientHeight || 192;
-      if (canvas.width !== Math.floor(cssW * dpr) || canvas.height !== Math.floor(cssH * dpr)) {
-        canvas.width = Math.floor(cssW * dpr);
-        canvas.height = Math.floor(cssH * dpr);
-      }
-
-      ctx.save();
-      ctx.scale(dpr, dpr);
-
-      const snap = audioEngine?.getSpectrumSnapshot();
-      const targetLow = isPaused ? 0.03 : Math.max(0.05, snap?.low ?? 0.08);
-      const targetMid = isPaused ? 0.02 : Math.max(0.04, snap?.mid ?? 0.06);
-      const targetHigh = isPaused ? 0.01 : Math.max(0.02, snap?.high ?? 0.04);
-      const boost = snap?.shieldBoost ?? 0;
-
-      smoothLow += (targetLow - smoothLow) * 0.08;
-      smoothMid += (targetMid - smoothMid) * 0.08;
-      smoothHigh += (targetHigh - smoothHigh) * 0.08;
-
-      if (snap && snap.mitigatedCount !== mitigatedRef.current) {
-        mitigatedRef.current = snap.mitigatedCount;
-        setMitigatedCount(snap.mitigatedCount);
-      }
-
-      const dark = resolvedTheme === 'dark';
-
-      // Serene backdrop gradient
-      const bgGrad = ctx.createLinearGradient(0, 0, 0, cssH);
-      if (dark) {
-        bgGrad.addColorStop(0, '#191815');
-        bgGrad.addColorStop(1, '#23211c');
-      } else {
-        bgGrad.addColorStop(0, '#f3ede2');
-        bgGrad.addColorStop(1, '#eae2d3');
-      }
-      ctx.fillStyle = bgGrad;
-      ctx.fillRect(0, 0, cssW, cssH);
-
-      // Warm central halo reacting to low frequencies + protective shield boost
-      const centerX = cssW / 2;
-      const centerY = cssH * 0.52;
-      const haloRadius = Math.max(70, cssW * (0.28 + smoothLow * 0.14 + boost * 0.25));
-      const halo = ctx.createRadialGradient(centerX, centerY, 4, centerX, centerY, haloRadius);
-      halo.addColorStop(
-        0,
-        dark
-          ? `rgba(201, 164, 92, ${(0.22 + smoothLow * 0.22 + boost * 0.25).toFixed(3)})`
-          : `rgba(201, 164, 92, ${(0.26 + smoothLow * 0.2 + boost * 0.22).toFixed(3)})`,
-      );
-      halo.addColorStop(
-        0.55,
-        dark
-          ? `rgba(139, 154, 123, ${(0.12 + smoothMid * 0.14).toFixed(3)})`
-          : `rgba(111, 127, 96, ${(0.14 + smoothMid * 0.14).toFixed(3)})`,
-      );
-      halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      ctx.fillStyle = halo;
-      ctx.fillRect(0, 0, cssW, cssH);
-
-      // Protective acoustic cocoon rings when shield is active
-      if (settings.noiseShield !== 'off') {
-        const ringCount = settings.noiseShield === 'heavy' ? 3 : 2;
-        for (let r = 0; r < ringCount; r++) {
-          const pulse = Math.sin(t * 0.7 + r * 1.4) * 5;
-          const radius = 34 + r * 24 + pulse + boost * 35;
-          ctx.beginPath();
-          ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
-          ctx.strokeStyle =
-            boost > 0.02
-              ? `rgba(201, 164, 92, ${(0.34 - r * 0.08).toFixed(2)})`
-              : dark
-                ? `rgba(159, 176, 142, ${(0.18 - r * 0.04).toFixed(2)})`
-                : `rgba(111, 127, 96, ${(0.18 - r * 0.04).toFixed(2)})`;
-          ctx.lineWidth = boost > 0.02 ? 1.8 : 1.1;
-          ctx.stroke();
-        }
-      }
-
-      // Three layered breathing acoustic ribbons reacting to Low / Mid / High bands
-      const layers = [
-        {
-          amp: 14 + smoothLow * 34 + boost * 16,
-          freq: 0.011,
-          speed: 0.55,
-          yOffset: cssH * 0.56,
-          stroke: dark ? 'rgba(159, 176, 142, 0.58)' : 'rgba(92, 107, 78, 0.55)',
-          fill: dark ? 'rgba(139, 154, 123, 0.12)' : 'rgba(139, 154, 123, 0.15)',
-          width: 2.2,
-        },
-        {
-          amp: 10 + smoothMid * 28,
-          freq: 0.017,
-          speed: 0.85,
-          yOffset: cssH * 0.5,
-          stroke: dark ? 'rgba(220, 185, 114, 0.65)' : 'rgba(182, 141, 64, 0.58)',
-          fill: dark ? 'rgba(201, 164, 92, 0.09)' : 'rgba(201, 164, 92, 0.12)',
-          width: 1.8,
-        },
-        {
-          amp: 6 + smoothHigh * 22,
-          freq: 0.025,
-          speed: 1.15,
-          yOffset: cssH * 0.44,
-          stroke: dark ? 'rgba(239, 233, 220, 0.35)' : 'rgba(92, 107, 78, 0.28)',
-          fill: 'rgba(0,0,0,0)',
-          width: 1.2,
-        },
-      ];
-
-      for (const layer of layers) {
-        ctx.beginPath();
-        const step = 6;
-        for (let x = 0; x <= cssW; x += step) {
-          const env = Math.sin((x / cssW) * Math.PI);
-          const y =
-            layer.yOffset +
-            Math.sin(x * layer.freq + t * layer.speed) * layer.amp * (0.45 + 0.55 * env) +
-            Math.cos(x * layer.freq * 0.5 - t * layer.speed * 0.7) * (layer.amp * 0.25);
-          if (x === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        }
-        ctx.strokeStyle = layer.stroke;
-        ctx.lineWidth = layer.width;
-        ctx.stroke();
-
-        if (layer.fill !== 'rgba(0,0,0,0)') {
-          ctx.lineTo(cssW, cssH);
-          ctx.lineTo(0, cssH);
-          ctx.closePath();
-          ctx.fillStyle = layer.fill;
-          ctx.fill();
-        }
-      }
-
-      // Serene floating golden dust reacting gently to high frequencies
-      for (const p of particlesRef.current) {
-        if (!reducedMotion && !isPaused) {
-          p.y -= p.speed * (1 + smoothHigh * 4);
-          if (p.y < -0.05) p.y = 1.05;
-        }
-        const px = p.x * cssW + Math.sin(t * 0.6 + p.phase) * 8;
-        const py = p.y * cssH;
-        const alpha = 0.2 + Math.sin(t + p.phase) * 0.14 + smoothHigh * 0.3;
-        ctx.beginPath();
-        ctx.arc(px, py, p.r, 0, Math.PI * 2);
-        ctx.fillStyle = dark
-          ? `rgba(244, 215, 147, ${Math.min(0.85, Math.max(0.1, alpha)).toFixed(2)})`
-          : `rgba(176, 134, 58, ${Math.min(0.75, Math.max(0.1, alpha)).toFixed(2)})`;
-        ctx.fill();
-      }
-
-      ctx.restore();
-
-      if (!reducedMotion && !isPaused) {
-        t += 0.024;
-        rafId = window.requestAnimationFrame(renderFrame);
-      }
-    };
-
-    renderFrame();
-    return () => {
-      if (rafId) window.cancelAnimationFrame(rafId);
-    };
-  }, [shouldShowCanvas, isPaused, audioEngine, resolvedTheme, settings.noiseShield]);
+  const handleNoiseReading = useCallback((next: AmbientNoiseReading) => {
+    setNoiseReading((prev) =>
+      prev.dbEstimate === next.dbEstimate &&
+      prev.status === next.status &&
+      prev.thresholdDb === next.thresholdDb
+        ? prev
+        : next,
+    );
+  }, []);
 
   const ambientText =
     mode === 'visual'
@@ -318,8 +130,15 @@ export function NapActiveCard({
     };
 
     const res = await audioEngine.startMicSentinel((rms, count) => {
-      mitigatedRef.current = count;
       setMitigatedCount(count);
+      setNoiseReading(
+        evaluateAmbientNoiseLevel({
+          micActive: true,
+          micRms: rms,
+          noiseShield: settings.noiseShield,
+          shieldBoost: 0.22,
+        }),
+      );
       triggerSurgeIndicator(3000);
       onLogSessionEvent?.({
         kind: 'audio_peak',
@@ -344,9 +163,16 @@ export function NapActiveCard({
   const handleBoostDisturbance = () => {
     if (!audioEngine) return;
     const count = audioEngine.triggerDisturbanceBoost();
-    mitigatedRef.current = count;
     setMitigatedCount(count);
     setSurgeActive(true);
+    setNoiseReading(
+      evaluateAmbientNoiseLevel({
+        micActive: micSentinelActive,
+        micRms: micSentinelActive ? 0.2 : 0,
+        noiseShield: settings.noiseShield,
+        shieldBoost: 0.22,
+      }),
+    );
     onLogSessionEvent?.({
       kind: 'shield_surge',
       note: en
@@ -359,6 +185,14 @@ export function NapActiveCard({
     }
     surgeTimerRef.current = window.setTimeout(() => {
       setSurgeActive(false);
+      setNoiseReading(
+        evaluateAmbientNoiseLevel({
+          micActive: micSentinelActive,
+          micRms: 0,
+          noiseShield: settings.noiseShield,
+          shieldBoost: 0,
+        }),
+      );
       surgeTimerRef.current = null;
     }, 6000);
   };
@@ -428,37 +262,41 @@ export function NapActiveCard({
       </div>
 
       <p className="text-sm text-[var(--nap-mute)]">
-        {en ? 'Sound:' : 'Sonido:'} {ambientText} · {en ? 'Music:' : 'Música:'}{' '}
+        {en ? 'Sound:' : 'Sonido:'} {ambientText}
+        {mode !== 'visual' && settings.atmosphere !== 'none'
+          ? ` + ${getAtmosphereLabel(settings.atmosphere, lang)}`
+          : ''}{' '}
+        · {en ? 'Music:' : 'Música:'}{' '}
         {mode === 'visual' ? (en ? 'Muted' : 'Silenciada') : getMusicLabel(settings.mus, lang)} ·{' '}
         {en ? 'Wake:' : 'Despertar:'} {getWakeLabel(settings.wake, lang)}
       </p>
 
       {settings.breathingGuide && !isPaused && <BreathingGuide lang={lang} />}
 
-      {/* Calming Reactive Canvas Visualizer */}
+      {/* Calming Reactive Soundscape Canvas */}
       {shouldShowCanvas && (
-        <div className="mt-4 overflow-hidden rounded-2xl border border-[var(--nap-line)]">
-          <canvas
-            ref={canvasRef}
-            aria-label={
-              en
-                ? 'Calming reactive soundscape and noise shield canvas visualizer'
-                : 'Visualizador calmante reactivo al paisaje sonoro y escudo anti-ruido'
-            }
-            data-testid="nap-visualizer-canvas"
-            className="block h-44 w-full sm:h-48"
-          />
-        </div>
+        <NapSoundscapeCanvas
+          audioEngine={audioEngine}
+          isPaused={isPaused}
+          noiseShield={settings.noiseShield}
+          resolvedTheme={resolvedTheme}
+          lang={lang}
+          noiseStatus={noiseReading.status}
+          ambientDb={noiseReading.dbEstimate}
+          mitigatedCount={mitigatedCount}
+          onMitigatedCountChange={setMitigatedCount}
+          onNoiseReading={handleNoiseReading}
+        />
       )}
 
-      {/* Heavy Noise & Disturbance Control Panel */}
+      {/* Heavy Noise & Ambient Intrusion Monitor Panel */}
       {mode !== 'visual' && (
         <div className="mt-4 rounded-2xl border border-[var(--nap-line)] bg-[var(--nap-bg)]/45 p-3.5 text-left">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Shield className="h-4 w-4 text-[#c9a45c]" aria-hidden="true" />
               <span className="font-ui text-xs font-medium text-[var(--nap-ink)]">
-                {en ? 'Disturbance & Heavy Noise Shield' : 'Control de ruidos intensos'}
+                {en ? 'Disturbance & Heavy Noise Shield' : 'Monitor de ruido e intrusiones'}
               </span>
             </div>
             <span className="font-ui text-xs tabular-nums text-[var(--nap-mute)]">
@@ -468,6 +306,51 @@ export function NapActiveCard({
                   : 'Impulso protector activo'
                 : `${en ? 'Shielded spikes:' : 'Picos mitigados:'} ${mitigatedCount}`}
             </span>
+          </div>
+
+          <div
+            data-testid="ambient-noise-monitor"
+            data-noise-status={noiseReading.status}
+            className="mt-2.5 rounded-xl border border-[var(--nap-line)] bg-[var(--nap-card)]/65 px-3 py-2"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
+              <span className="font-ui font-medium text-[var(--nap-ink)]">
+                {noiseReading.status === 'intrusion'
+                  ? en
+                    ? 'Sound intrusion detected'
+                    : 'Intrusión sonora detectada'
+                  : noiseReading.status === 'elevated'
+                    ? en
+                      ? 'Elevated room noise'
+                      : 'Ruido ambiental elevado'
+                    : en
+                      ? 'Calm acoustic environment'
+                      : 'Entorno acústico en calma'}
+              </span>
+              <span className="font-ui tabular-nums text-[var(--nap-mute)]">
+                ~{noiseReading.dbEstimate} dBA ·{' '}
+                {en ? `Limit ${noiseReading.thresholdDb} dBA` : `Límite ${noiseReading.thresholdDb} dBA`}
+              </span>
+            </div>
+            <div
+              className="relative mt-1.5 h-2 w-full overflow-hidden rounded-full bg-[var(--nap-line)]"
+              role="progressbar"
+              aria-label={en ? 'Ambient noise level' : 'Nivel de ruido ambiental'}
+              aria-valuemin={28}
+              aria-valuemax={92}
+              aria-valuenow={noiseReading.dbEstimate}
+            >
+              <div
+                className={`h-full rounded-full transition-all duration-300 ${
+                  noiseReading.status === 'intrusion'
+                    ? 'bg-[#d49638]'
+                    : noiseReading.status === 'elevated'
+                      ? 'bg-[#c9a45c]'
+                      : 'bg-[#5c6b4e] dark:bg-[#9fb08e]'
+                }`}
+                style={{ width: `${Math.round(noiseReading.normalizedLevel * 100)}%` }}
+              />
+            </div>
           </div>
 
           <div className="mt-2.5 flex flex-wrap gap-1.5">
